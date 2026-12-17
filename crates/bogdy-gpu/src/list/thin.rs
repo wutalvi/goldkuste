@@ -567,6 +567,13 @@ impl Drop for Submission {
 }
 
 fn take_required(ready: &mut VecDeque<Arc<Recording>>, by_size: bool) -> Option<Arc<Recording>> {
+    // Goldkuste 2.6.3 C-01: no ranking needed for a single job.
+    if ready.len() <= 1 {
+        if ready.front().is_some_and(|r| r.required.load(Acquire)) {
+            return ready.pop_front();
+        }
+        return None;
+    }
     if !by_size {
         let index = ready.iter().position(|r| r.required.load(Acquire))?;
         return ready.remove(index);
@@ -1733,10 +1740,13 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
                 let claimed = {
                     let mut ready = held(&READY);
                     let mut found = None;
-                    for rec in &pending {
-                        if let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec)) {
-                            found = ready.queue.remove(pos);
-                            break;
+                    // Goldkuste 2.6.3 C-01: skip scans of an empty ready queue.
+                    if !ready.queue.is_empty() {
+                        for rec in &pending {
+                            if let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec)) {
+                                found = ready.queue.remove(pos);
+                                break;
+                            }
                         }
                     }
                     found
