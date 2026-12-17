@@ -1636,7 +1636,7 @@ pub(crate) fn shared(p: Pending) -> Arc<Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get_or_insert_with(HashMap::new)
-            .entry(head)
+            .entry(head.to_owned())
             .or_default()
             .push(p.clone());
     }
@@ -1653,8 +1653,8 @@ static FAMILIES: Mutex<Option<HashMap<String, Vec<Arc<Pending>>>>> = Mutex::new(
 const FAMILY_MAX: usize = 64;
 
 /// The vertex or mesh shader `p` draws with (`None` for compute).
-fn family_of(p: &Pending) -> Option<String> {
-    p.shaders.iter().find(|s| s.stage == "vertex" || s.stage == "mesh").map(|s| s.hash.clone())
+fn family_of(p: &Pending) -> Option<&str> {
+    p.shaders.iter().find(|s| s.stage == "vertex" || s.stage == "mesh").map(|s| s.hash.as_str())
 }
 
 /// `BOGDY_PIPELINE_FAMILY` (OFF unless `1`, `on`, `true` or `yes`): a draw
@@ -1701,7 +1701,7 @@ fn ask_family(p: &Arc<Pending>) {
     let Some(head) = family_of(p) else { return };
     let kin = {
         let families = FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(family) = families.as_ref().and_then(|f| f.get(&head)) else { return };
+        let Some(family) = families.as_ref().and_then(|f| f.get(head)) else { return };
         family_kin(family, p)
     };
     if kin.is_empty() {
@@ -4492,9 +4492,9 @@ mod tests {
     #[test]
     fn a_family_is_named_by_its_vertex_or_mesh_shader_and_never_by_compute() {
         let vertex = test_shader("vertex", "00000000000000f1");
-        assert_eq!(family_of(&graphics_pending(&vertex, "00000000000000f2")).as_deref(), Some("00000000000000f1"));
+        assert_eq!(family_of(&graphics_pending(&vertex, "00000000000000f2")), Some("00000000000000f1"));
         let mesh = Pending::new(vec![test_shader("mesh", "00000000000000f3"), test_shader("pixel", "00000000000000f2")], None);
-        assert_eq!(family_of(&mesh).as_deref(), Some("00000000000000f3"));
+        assert_eq!(family_of(&mesh), Some("00000000000000f3"));
         let compute = Pending::new(vec![test_shader("compute", "00000000000000f4")], None);
         assert_eq!(family_of(&compute), None);
     }
