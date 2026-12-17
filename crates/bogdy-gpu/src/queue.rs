@@ -330,7 +330,7 @@ fn submit_cut(this: This, lists: &[This]) {
 pub(crate) struct Ahead {
     queue: usize,
     to: usize,
-    head: Vec<(Vec<crate::list::Detached>, Vec<usize>)>,
+    head: Option<(Vec<crate::list::Detached>, Vec<usize>)>,
     tail: crate::list::Parts,
     lists: usize,
 }
@@ -342,7 +342,7 @@ unsafe impl Send for Ahead {}
 impl Ahead {
     fn take(this: This, lists: &[This]) -> Ahead {
         let cut = lists.iter().position(|&l| crate::list::cut_list(l)).unwrap_or(lists.len());
-        let head = if cut > 0 { vec![crate::list::detach(&lists[..cut])] } else { Vec::new() };
+        let head = (cut > 0).then(|| crate::list::detach(&lists[..cut]));
         let tail = if cut < lists.len() { crate::list::detach_parts(&lists[cut..]) } else { Vec::new() };
         Ahead {
             queue: this as usize,
@@ -363,17 +363,17 @@ impl Ahead {
             return;
         };
         let (now, behind) = if lock(&queue(this).held).is_empty() {
-            (self.head, Vec::new())
+            (self.head, None)
         } else {
-            (Vec::new(), self.head)
+            (None, self.head)
         };
-        for (taken, order) in now {
+        if let Some((taken, order)) = now {
             host.execute_late(taken, order, self.to, [0; 2]);
         }
         let mut pushed = false;
         {
             let mut held = lock(&queue(this).held);
-            for (taken, order) in behind {
+            if let Some((taken, order)) = behind {
                 held.push_back(Held::Run(taken, order, [0; 2]));
                 pushed = true;
             }
