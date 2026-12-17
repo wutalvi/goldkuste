@@ -202,16 +202,12 @@ fn push(work: Work) {
         add(FULL, 1);
         add(FULL_US, began.elapsed().as_micros() as u64);
     }
-    // Wake the worker only when new work enters an empty queue.
-    let wake_worker = line.queue.is_empty();
     line.queue.push_back((work, Instant::now()));
     line.pushed += 1;
     PUSHED.store(line.pushed, SeqCst);
     STATS[QUEUED_MOST].fetch_max(line.queue.len() as u64, Relaxed);
     drop(line);
-    if wake_worker {
-        GIVEN.notify_one();
-    }
+    GIVEN.notify_one();
 }
 
 /// Enqueues a detached title submission (taken starting at `began`).
