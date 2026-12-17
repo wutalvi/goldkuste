@@ -668,6 +668,10 @@ fn placed(mask: u64) -> Placed {
 /// Says each mask of console processors the title places threads with once,
 /// with what became of it.
 fn said(mask: u64, host: Option<u64>, done: bool) {
+    // Goldkuste B2-08A: avoid diagnostic locking when debug logging is disabled.
+    if !tracing::enabled!(tracing::Level::DEBUG) {
+        return;
+    }
     static SAID: Mutex<Vec<u64>> = Mutex::new(Vec::new());
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if said.contains(&mask) {
