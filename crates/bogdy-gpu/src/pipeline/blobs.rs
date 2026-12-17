@@ -394,7 +394,9 @@ impl DiskIndex {
                 let Ok(entries) = std::fs::read_dir(path) else {
                     continue;
                 };
-                let keys: Vec<_> = entries
+                // Populate the unpublished bucket directly.
+                // Avoid a temporary vector of pipeline keys.
+                let keys = entries
                     .flatten()
                     .filter_map(|entry| {
                         let name = entry.file_name();
@@ -409,8 +411,7 @@ impl DiskIndex {
                         key[0] = *prefix;
                         key[1..].copy_from_slice(&suffix);
                         Some(key)
-                    })
-                    .collect();
+                    });
                 index.0[usize::from(*prefix)]
                     .write()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1435,6 +1436,47 @@ mod tests {
             assert!(!skipped && !passed);
             assert_eq!(take_last_name().as_deref(), (kind != "compute").then_some("name"));
         }
+    }
+
+    #[test]
+    fn pipeline_index_keeps_multiple_keys_and_excludes_invalid_entries() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "bogdy-blob-multi-scan-{}",
+            std::process::id()
+        ));
+
+        std::fs::create_dir(&root)?;
+
+        let names = [
+            "01000000000000000000000000000001",
+            "01000000000000000000000000000002",
+            "02000000000000000000000000000001",
+        ];
+
+        for name in names {
+            let path = path_of(&root, name);
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            std::fs::write(&path, [0u8; HEADER + 1])?;
+        }
+
+        let short = "01000000000000000000000000000003";
+        std::fs::write(path_of(&root, short), [0u8; HEADER])?;
+
+        let directory = "01000000000000000000000000000004";
+        std::fs::create_dir(path_of(&root, directory))?;
+
+        std::fs::write(root.join("01").join("invalid-name"), [0u8; HEADER + 1])?;
+
+        let index = DiskIndex::scan(&root);
+
+        for name in names {
+            assert!(index.contains(&parse_hex(name).unwrap()));
+        }
+
+        assert!(!index.contains(&parse_hex(short).unwrap()));
+        assert!(!index.contains(&parse_hex(directory).unwrap()));
+
+        std::fs::remove_dir_all(root)
     }
 
     #[test]
