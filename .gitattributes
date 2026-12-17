@@ -29,3 +29,10 @@
 /third-party/** -text -whitespace
 /crates/bogdy-gpu/d3d12ma/** -text -whitespace
 /packaging/licenses/** -text -whitespace
+
+# Exclude replacement shaders from language statistics
+/shaders/** linguist-vendored=true
+
+# Exclude third-party dependencies
+/third-party/** linguist-vendored=true
+/crates/bogdy-gpu/d3d12ma/** linguist-vendored=true
