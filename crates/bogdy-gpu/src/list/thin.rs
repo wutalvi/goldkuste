@@ -886,14 +886,10 @@ fn boost_owner(rec: &Recording) {
 }
 
 fn wake_workers(wake_count: usize) {
-    match wake_count {
-        0 => {}
-        1..=3 => {
-            for _ in 0..wake_count {
-                WORK.notify_one();
-            }
-        }
-        _ => WORK.notify_all(),
+    // Goldkuste A1-01: wake only the requested number of workers.
+    // The caller already bounds wake_count to pending work and idle workers.
+    for _ in 0..wake_count {
+        WORK.notify_one();
     }
 }
 
