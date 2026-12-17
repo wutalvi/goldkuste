@@ -1773,6 +1773,18 @@ pub(crate) fn present(
         }
     }
     let failed = &FAILED[generator.index()];
+    if !fsr_temporal_inputs_finite(
+        inputs.jitter,
+        inputs.vectors_scale,
+        inputs.planes,
+        inputs.fov,
+    ) {
+        static SAID_BAD_INPUT: AtomicBool = AtomicBool::new(false);
+        if !SAID_BAD_INPUT.swap(true, Relaxed) {
+            tracing::warn!("FSR frame generation: non-finite temporal inputs; presenting original frame");
+        }
+        return aside(p, failed);
+    }
     // Under AMD's swap chain FSR reads the back buffer our picture is drawn
     // into (stretched to the window): its context is made for the window.
     let display = if amd_path { window } else { size };
@@ -2025,6 +2037,20 @@ static SL_SIDE: Mutex<Option<Presenting>> = Mutex::new(None);
 // The presentation thread keeps the last eight valid Streamline counts, one
 // per byte. F10 can read a single snapshot without another SDK call or lock.
 static SL_PRESENTS: AtomicU64 = AtomicU64::new(0);
+
+/// Goldkuste B1-03: reject non-finite temporal inputs before FSR dispatch.
+fn fsr_temporal_inputs_finite(
+    jitter: [f32; 2],
+    vectors_scale: [f32; 2],
+    planes: [f32; 2],
+    fov: f32,
+) -> bool {
+    jitter.into_iter()
+        .chain(vectors_scale)
+        .chain(planes)
+        .chain([fov])
+        .all(f32::is_finite)
+}
 
 /// A newly created FSR FG context cannot reuse another context's history.
 fn fsr_history_reset(
@@ -3154,6 +3180,25 @@ mod tests {
             seen = recent_presents(seen, true, Some((0, 2, 1)));
         }
         assert!(dlss_status(1, 3, Some(seen)).ends_with("2.0x."));
+    }
+
+    #[test]
+    fn fsr_rejects_non_finite_temporal_inputs() {
+        use super::fsr_temporal_inputs_finite;
+
+        let valid = [0.25, -0.25];
+        let scale = [1920.0, 1080.0];
+        let planes = [0.1, 1000.0];
+
+        assert!(fsr_temporal_inputs_finite(valid, scale, planes, 1.0));
+        assert!(fsr_temporal_inputs_finite([0.0; 2], scale, planes, 1.0));
+
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(!fsr_temporal_inputs_finite([bad, 0.0], scale, planes, 1.0));
+            assert!(!fsr_temporal_inputs_finite(valid, [1.0, bad], planes, 1.0));
+            assert!(!fsr_temporal_inputs_finite(valid, scale, [bad, 1.0], 1.0));
+            assert!(!fsr_temporal_inputs_finite(valid, scale, planes, bad));
+        }
     }
 
     #[test]
