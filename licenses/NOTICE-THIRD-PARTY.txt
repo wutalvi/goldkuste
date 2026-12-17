@@ -1,0 +1,51 @@
+Bogdy Menu - based on Kerosene by ACDevkit (MIT)
+Kerosene: Copyright (c) 2026 the Kerosene authors. Bogdy Menu changes: Copyright (c) 2026 ByBogdy.
+Licence: licenses\BogdyMenu-LICENSE.txt. Credits: NOTICE.txt.
+
+Third-party material in Kerosene
+================================
+
+ViceHook (MIT) - https://github.com/0x000NULL/vicehook
+  ViceHook.dll is built from the larp-support branch of https://github.com/ACDevkit/vicehook (ViceHook 0.3.5).
+  Licence: ViceHook-LICENSE.txt. Its own third-party notes: ViceHook-NOTICE.md.
+
+NativeDB from ScriptHook VI (CC BY 4.0) - https://github.com/modpapi/scripthook-vi
+  Native names and signatures, through ViceHook's natives.h, compiled into BogdyMenu.asi.
+  https://creativecommons.org/licenses/by/4.0/
+
+Model names (MIT) - ViceViewerVI / OpenVI-CE public model name list.
+  BogdyMenu\vehicles.txt and BogdyMenu\peds.txt.
+
+MinHook (BSD 2-Clause) - https://github.com/TsudaKageyu/minhook
+  Linked into ViceHook.dll. Copyright (C) 2009-2017 Tsuda Kageyu.
+
+QR Code generator library (MIT) - https://github.com/nayuki/QR-Code-generator (v1.8.0)
+  Compiled into BogdyMenu.asi (Phone Remote). Copyright (c) Project Nayuki.
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+  to permit persons to whom the Software is furnished to do so, subject to the following conditions: the above
+  copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software. The Software is provided "as is", without warranty of any kind, express or implied.
+
+All trademarks belong to their owners. Kerosene and Bogdy Menu are not affiliated with or endorsed by
+any game publisher. No game code, data or assets are included.
+
+MinHook and its Hacker Disassembler Engine (linked into ViceHook.dll), BSD 2-Clause
+  Copyright (C) 2009-2017 Tsuda Kageyu. All rights reserved.
+  HDE: Copyright (c) 2008-2009, Vyacheslav Patkov. All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+  following conditions are met:
+  1. Redistributions of source code must retain the above copyright notice, this list of conditions and the
+     following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+     following disclaimer in the documentation and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+  INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
+  USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

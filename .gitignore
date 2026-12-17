@@ -1,0 +1,83 @@
+# GOLDKUSTE - Git ignore
+
+# Rust build artifacts
+/target/
+**/target/
+*.rlib
+*.rmeta
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+
+# Compiled binaries
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Build and distribution
+/build/
+/dist/
+/release/
+/releases/
+/artifacts/
+*.zip
+*.7z
+*.rar
+
+# Runtime data
+/data/
+/logs/
+/cache/
+/bogdy-cache/
+/resultados/
+/diagnostics/
+/crashes/
+game-folder.txt
+*.log
+*.dmp
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+credentials.json
+secrets.json
+
+# Game files
+*.xex
+*.xvc
+*.xvd
+*.rpf
+*.pkg
+
+# Backups and temporary files
+*.bak
+*.backup
+*.tmp
+*.old
+*.swp
+*~
+
+# IDE and editors
+.vscode/
+.idea/
+.vs/
+*.user
+*.suo
+
+# Operating system
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local Rust configuration
+.cargo/config.local.toml
+
+# Preserve dependency lockfile
+!Cargo.lock

@@ -1,0 +1,34 @@
+Bogdy Menu
+==========
+Bogdy Menu by ByBogdy. MIT License, full text in LICENSE (shipped as licenses\BogdyMenu-LICENSE.txt).
+This file is the only place where other projects are credited.
+
+Origin
+------
+Bogdy Menu is based on Kerosene by ACDevkit (https://github.com/ACDevkit/Kerosene), MIT License,
+"Copyright (c) 2026 the Kerosene authors". The menu engine, most features and the research behind them come
+from Kerosene 0.12.0-alpha; Bogdy Menu changes are "Copyright (c) 2026 ByBogdy" (see LICENSE and CHANGELOG.md).
+Bogdy Menu is not the official Kerosene and is not endorsed by ACDevkit; please report Bogdy Menu problems to
+https://github.com/ByBogdy/bogdy-menu/issues.
+
+The contributors of Kerosene and of each feature are listed in the menu (Settings > About) and in CHANGELOG-KEROSENE.md.
+
+Emulators the menu recognises (by program name, for its automatic hotkeys): VIctory, VIctory-AMD,
+"emulator A" = darner, "emulator B" = larp (listed as CNF; research notes in research/emulator-b/).
+
+Third-party parts
+-----------------
+- ViceHook SDK headers (sdk\vicehook) and the shipped ViceHook.dll: Ethan Aldrich
+  (https://github.com/0x000NULL/vicehook), MIT. ViceHook.dll is the exact binary from the Kerosene 0.12.0-alpha
+  release, built by ACDevkit from the larp-support branch of https://github.com/ACDevkit/vicehook.
+  Licence: sdk\vicehook\LICENSE, sdk\vicehook\NOTICE.md (in the zip licenses\ViceHook-LICENSE.txt,
+  licenses\ViceHook-NOTICE.md). Download locations and pinned hashes: NOTICE-SOURCES.txt.
+- MinHook (linked into ViceHook.dll): Tsuda Kageyu, BSD 2-Clause, Copyright (C) 2009-2017 Tsuda Kageyu.
+- NativeDB (native names/signatures via natives.h, compiled in): ScriptHook VI
+  (https://github.com/modpapi/scripthook-vi), CC BY 4.0 (adapted), https://creativecommons.org/licenses/by/4.0/
+- Model names (vehicles.txt, peds.txt): ViceViewerVI / OpenVI-CE public name list, MIT.
+- QR Code generator library v1.8.0 (Remote Menu): Project Nayuki, MIT.
+More detail: release/NOTICE-THIRD-PARTY.txt.
+
+All trademarks belong to their owners. Bogdy Menu is not affiliated with or endorsed by any game publisher.
+No game code, data or assets are included. Story mode only: Bogdy Menu never touches online play.

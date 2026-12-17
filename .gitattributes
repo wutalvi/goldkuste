@@ -1,0 +1,26 @@
+* text=auto
+
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.zip binary
+
+# Preserve original third-party license files
+/licenses/** -text -whitespace
+/LICENSE -text -whitespace
