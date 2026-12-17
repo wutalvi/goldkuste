@@ -832,7 +832,7 @@ pub(crate) fn missed_upscale(title_list: Option<This>) {
     }
 }
 
-fn pending_input(title_list: This, mut inputs: Option<Inputs>) -> bool {
+fn pending_input(title_list: This, inputs: Option<Inputs>) -> bool {
     // (The list the submission will name: with calls written down, not the
     // title's, `crate::list::thin`.)
     let key = crate::list::submitted_as(title_list) as usize;
@@ -840,10 +840,7 @@ fn pending_input(title_list: This, mut inputs: Option<Inputs>) -> bool {
         return true;
     }
     let mut pending = held(&PENDING);
-    let prior = pending.iter_mut().find(|(k, _)| *k == key).map(|(_, item)| item);
-    carry_reset(prior, &mut inputs, |i| &mut i.reset);
-    let cut = inputs.as_ref().is_none_or(|i| i.reset);
-    record_pending(&mut pending, key, inputs);
+    let cut = update_pending(&mut pending, key, inputs, |i| &mut i.reset);
     PENDING_ANY.store(true, Relaxed);
     cut
 }
@@ -866,6 +863,26 @@ pub(crate) fn discard_recording(list: This) {
     }
 }
 
+fn update_pending<T>(
+    pending: &mut Vec<(usize, Option<T>)>,
+    key: usize,
+    mut inputs: Option<T>,
+    reset: impl Fn(&mut T) -> &mut bool,
+) -> bool {
+    // One entry per live recording. Submission order comes from lists.
+    if let Some((_, prior)) = pending.iter_mut().find(|(k, _)| *k == key) {
+        carry_reset(Some(prior), &mut inputs, &reset);
+        let cut = inputs.as_mut().is_none_or(|i| *reset(i));
+        *prior = inputs;
+        cut
+    } else {
+        let cut = inputs.as_mut().is_none_or(|i| *reset(i));
+        pending.push((key, inputs));
+        cut
+    }
+}
+
+#[cfg(test)]
 fn record_pending<T>(pending: &mut Vec<(usize, Option<T>)>, key: usize, inputs: Option<T>) {
     // One entry per live recording, removed at submit, list reset or drop.
     // The copy pool limits the GPU resources. Misses still need their list
@@ -3081,17 +3098,14 @@ mod tests {
 
     #[test]
     fn frame_history_recovers_after_a_missed_copy_with_one_reset() {
-        use super::{This, carry_reset, discard_pending, record_pending, submit_pending};
+        use super::{This, carry_reset, discard_pending, submit_pending};
 
         let ids = [0u32; 2];
         let [a, b]: [This; 2] = ids.each_ref().map(|id| std::ptr::from_ref(id).cast());
         // The bool represents the input's reset flag, without GPU resources.
         let mut pending = Vec::new();
-        let record = |p: &mut Vec<(usize, Option<bool>)>, list: This, mut next: Option<bool>| {
-            let key = list as usize;
-            let prior = p.iter_mut().find(|(k, _)| *k == key).map(|(_, input)| input);
-            carry_reset(prior, &mut next, |flag| flag);
-            record_pending(p, key, next);
+        let record = |p: &mut Vec<(usize, Option<bool>)>, list: This, next: Option<bool>| {
+            super::update_pending(p, list as usize, next, |flag| flag);
         };
         let present = |p: &mut Vec<(usize, Option<bool>)>, lists: &[This]| {
             let mut submitted: Option<Option<bool>> = None;
@@ -3130,6 +3144,20 @@ mod tests {
         record(&mut pending, a, None);
         record(&mut pending, b, Some(false));
         assert_eq!(present(&mut pending, &[b, a]), None);
+    }
+
+    #[test]
+    fn pending_update_preserves_reset_and_unique_recording() {
+        use super::update_pending;
+
+        let mut pending = Vec::new();
+
+        assert!(!update_pending(&mut pending, 1, Some(false), |f| f));
+        assert!(update_pending(&mut pending, 1, None, |f| f));
+        assert!(!update_pending(&mut pending, 2, Some(false), |f| f));
+        assert!(update_pending(&mut pending, 1, Some(false), |f| f));
+
+        assert_eq!(pending, [(1, Some(true)), (2, Some(false))]);
     }
 
     #[test]
