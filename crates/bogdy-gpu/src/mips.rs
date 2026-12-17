@@ -3897,23 +3897,7 @@ pub(crate) fn placed_pages(chunks: &[(usize, usize)]) -> Vec<(usize, usize)> {
         }
         ranges.push((at, at + len));
     }
-    ranges.sort_unstable();
-    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
-    for (a, b) in ranges {
-        match merged.last_mut() {
-            Some(last) if a <= last.1 => last.1 = last.1.max(b),
-            _ => merged.push((a, b)),
-        }
-    }
-    let noted: usize = merged.iter().map(|&(a, b)| b - a).sum();
-    let pages: Vec<(usize, usize)> = merged
-        .into_iter()
-        .filter_map(|(a, b)| {
-            let (a, b) = (a.next_multiple_of(SMALL), b / SMALL * SMALL);
-            (a < b).then_some((a, b))
-        })
-        .collect();
-    let given: usize = pages.iter().map(|&(a, b)| b - a).sum();
+    let (pages, noted, given) = merge_placed_pages(ranges, SMALL);
     add(SHARED_BYTES, (noted - given) as u64);
     pages
 }
@@ -3921,6 +3905,48 @@ pub(crate) fn placed_pages(chunks: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// Bytes of loaded textures' pages given up since the start ([`given_up`]),
 /// in every build.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
+
+/// Goldkuste B2-03: merge and align ranges in their original allocation.
+fn merge_placed_pages(
+    mut ranges: Vec<(usize, usize)>,
+    page: usize,
+) -> (Vec<(usize, usize)>, usize, usize) {
+    ranges.sort_unstable();
+
+    let mut write = 0usize;
+
+    for read in 0..ranges.len() {
+        let (a, b) = ranges[read];
+
+        if write > 0 && a <= ranges[write - 1].1 {
+            ranges[write - 1].1 = ranges[write - 1].1.max(b);
+        } else {
+            ranges[write] = (a, b);
+            write += 1;
+        }
+    }
+
+    ranges.truncate(write);
+
+    let noted = ranges.iter().map(|&(a, b)| b - a).sum();
+
+    ranges.retain_mut(|range| {
+        let (a, b) = *range;
+        let a = a.next_multiple_of(page);
+        let b = b / page * page;
+
+        if a < b {
+            *range = (a, b);
+            true
+        } else {
+            false
+        }
+    });
+
+    let given = ranges.iter().map(|&(a, b)| b - a).sum();
+
+    (ranges, noted, given)
+}
 
 /// The pages [`placed_pages`] gave were given up to the system: `discarded`
 /// bytes by `DiscardVirtualMemory`, `reset` by `MEM_RESET`, `refused` by
@@ -4545,4 +4571,32 @@ mod keep_recent_tests {
         let asked = p(Some("10"), None).unwrap();
         assert_eq!(asked.guarded(), asked);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn placed_pages_reuses_allocation_and_preserves_ranges() {
+    let ranges = vec![
+        (5000, 9000),
+        (0, 2000),
+        (2000, 5000),
+        (3000, 3500),
+        (13000, 14000),
+        (16384, 20480),
+    ];
+
+    let allocation = ranges.as_ptr();
+
+    let (pages, noted, given) = merge_placed_pages(ranges, 4096);
+
+    assert_eq!(pages, vec![(0, 8192), (16384, 20480)]);
+    assert_eq!(noted, 14096);
+    assert_eq!(given, 12288);
+    assert_eq!(pages.as_ptr(), allocation);
+
+    let (pages, noted, given) = merge_placed_pages(Vec::new(), 4096);
+
+    assert!(pages.is_empty());
+    assert_eq!(noted, 0);
+    assert_eq!(given, 0);
 }
