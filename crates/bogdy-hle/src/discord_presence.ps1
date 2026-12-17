@@ -5,7 +5,7 @@ param(
     [string]$ApplicationId = '1582908557509271584',
     [string]$ImageKey = 'logo',
     [string]$PlayUrl = '',
-    [string]$DiscordUrl = 'https://discord.gg/wXrNh7u4du',
+    [string]$DiscordUrl = 'https://discord.gg/HVtNzWqhGq',
     [string]$PipePrefix = 'discord-ipc-',
     [ValidateRange(1,10)][int]$PipeCount = 10,
     [string]$StatusFile,
@@ -94,7 +94,7 @@ function Read-PresenceJson($Frame) {
 function New-PresenceActivity([bool]$Artwork, [bool]$Button = $true) {
     $activity = [ordered]@{
         type=0
-        details='2.6.1 Stable'
+        details='2.6.2 Stable'
         state='Developed by WUTAL'
         timestamps=@{start=$script:started}
         instance=$false

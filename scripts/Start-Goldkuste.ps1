@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
-$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.1'
+$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.2'
 
 $data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.0\data'
 $cache = Join-Path $home_ 'bogdy-cache'
@@ -18,7 +18,7 @@ $results = Join-Path $home_ ('resultados\' + (Get-Date -Format yyyyMMdd-HHmmssff
 $gameNote = Join-Path $home_ 'game-folder.txt'
 
 if (Get-Process victory-amd,game_scarlett_master -ErrorAction SilentlyContinue) {
-    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.1 Stable.'
+    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.2 Stable.'
 }
 
 if ([string]::IsNullOrWhiteSpace($GameDirectory) -and (Test-Path -LiteralPath $gameNote -PathType Leaf)) {
@@ -61,7 +61,7 @@ New-Item -ItemType Directory -Force $home_, $data, $cache, $logs, $results | Out
 
 Set-Content -LiteralPath $gameNote -Value $GameDirectory -Encoding utf8NoBOM
 
-# Goldkuste 2.6.1 Stable configuration.
+# Goldkuste 2.6.2 Stable configuration.
 $env:VICTORY_NO_AUTO_DEPS = '1'
 $env:VICTORY_200_PROFILE = 'B'
 
@@ -93,7 +93,7 @@ $env:BOGDY_PERF_OVERLAY = '1'
 $env:BOGDY_BORDERLESS_STRETCH = '1'
 
 # Unlimited FPS and persistent F10 settings.
-Write-Host 'Goldkuste 2.6.1 Stable | Windows x64' -ForegroundColor Cyan
+Write-Host 'Goldkuste 2.6.2 Stable | Windows x64' -ForegroundColor Cyan
 
 if ($Diagnostics) {
     Write-Host "F11: $results"
