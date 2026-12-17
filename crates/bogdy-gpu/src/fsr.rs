@@ -108,7 +108,14 @@ pub fn prepare() -> Result<String, String> {
     PREPARED
         .get_or_init(|| {
             let line = ffx::prepare()?;
-            if ffx::versions(ffx::CREATE_UPSCALE).is_empty() {
+            let offered = ffx::versions(ffx::CREATE_UPSCALE);
+            // Goldkuste B2-09B: report actual runtime capabilities once.
+            tracing::info!(
+                adapter = ?crate::vendor::card(),
+                providers = ?offered,
+                "FSR: upscaler providers offered by the runtime"
+            );
+            if offered.is_empty() {
                 return Err(format!("the FidelityFX runtime offers no upscaler on this device ({line})"));
             }
             Ok(line)
