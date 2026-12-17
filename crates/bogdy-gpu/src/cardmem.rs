@@ -1246,10 +1246,12 @@ pub(crate) fn guard_step(active: bool, used: u64, budget: u64) -> (bool, bool) {
     if budget == 0 {
         return (active, false);
     }
-    let pct = u128::from(used) * 100 / u128::from(budget);
-    if !active && pct > u128::from(GUARD_ENTER_PCT) {
+    // Goldkuste B2-01: compare exact percentage boundaries without division.
+    let used_scaled = u128::from(used) * 100;
+    let budget = u128::from(budget);
+    if !active && used_scaled > budget * u128::from(GUARD_ENTER_PCT) {
         (true, true)
-    } else if active && pct < u128::from(GUARD_LEAVE_PCT) {
+    } else if active && used_scaled < budget * u128::from(GUARD_LEAVE_PCT) {
         (false, false)
     } else {
         (active, false)
@@ -1302,6 +1304,23 @@ mod vram_guard_tests {
         assert_eq!(parse_guard(Some("off")), Some(false));
         assert_eq!(parse_guard(Some("1")), Some(true));
         assert_eq!(parse_guard(Some("maybe")), None);
+    }
+
+    #[test]
+    fn guard_preserves_fractional_percentage_boundaries() {
+        let budget = 10_000;
+
+        assert_eq!(guard_step(false, 8999, budget), (false, false));
+        assert_eq!(guard_step(false, 9000, budget), (false, false));
+        assert_eq!(guard_step(false, 9001, budget), (true, true));
+        assert_eq!(guard_step(false, 9099, budget), (true, true));
+
+        assert_eq!(guard_step(true, 8501, budget), (true, false));
+        assert_eq!(guard_step(true, 8500, budget), (true, false));
+        assert_eq!(guard_step(true, 8499, budget), (false, false));
+
+        assert_eq!(guard_step(false, u64::MAX, u64::MAX), (true, true));
+        assert_eq!(guard_step(true, 0, u64::MAX), (false, false));
     }
 
     #[test]
