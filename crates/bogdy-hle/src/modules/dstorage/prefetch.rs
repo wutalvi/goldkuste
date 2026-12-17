@@ -187,9 +187,22 @@ pub(super) fn prioritize(ranges: &[Range], scene_ms: Option<u32>) -> (Vec<Range>
     let Some(scene) = scene_ms else {
         return (ranges.to_vec(), 0, sum(ranges));
     };
-    let (late, early): (Vec<Range>, Vec<Range>) = ranges.iter().partition(|r| r.t >= scene);
-    let (a, b) = (sum(&late), sum(&early));
-    (late.into_iter().chain(early).collect(), a, b)
+    // Goldkuste 2.6.3 C-04: build the ordered plan in one allocation.
+    let mut ordered = Vec::with_capacity(ranges.len());
+    let mut a = 0_u64;
+    let mut b = 0_u64;
+
+    for r in ranges.iter().filter(|r| r.t >= scene) {
+        a = a.saturating_add(r.len);
+        ordered.push(*r);
+    }
+
+    for r in ranges.iter().filter(|r| r.t < scene) {
+        b = b.saturating_add(r.len);
+        ordered.push(*r);
+    }
+
+    (ordered, a, b)
 }
 
 /// The blocks to read: ranges in list order, joined while they are in the
