@@ -655,7 +655,8 @@ mod sampler {
         let mut small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
         if parts.len() >= MOST_POOLS {
-            small += parts.split_off(MOST_POOLS - 1).iter().map(|p| p.1).sum::<u64>();
+            small += parts[MOST_POOLS - 1..].iter().map(|p| p.1).sum::<u64>();
+            parts.truncate(MOST_POOLS - 1);
         }
         if small > 0 {
             parts.push((tr("perf.smaller", "smaller ones"), small, neon::DIM));
@@ -945,8 +946,8 @@ mod sampler {
             }
             // The graph, its top the longest frame (at least 33.3 ms, a frame
             // at 30 fps); a bar half again as long as the median is a hitch.
-            let mut sorted: Vec<f32> = self.times.iter().copied().collect();
-            sorted.sort_by(f32::total_cmp);
+            let mut sorted: smallvec::SmallVec<[f32; GRAPH]> = self.times.iter().copied().collect();
+            sorted.sort_unstable_by(f32::total_cmp);
             let median = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
             r.top_ms = sorted.last().copied().unwrap_or(0.0).max(1000.0 / 30.0);
             r.bars = self.times.iter().map(|&ms| ((ms / r.top_ms).clamp(0.0, 1.0), ms > 1.5 * median)).collect();
