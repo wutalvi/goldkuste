@@ -237,6 +237,29 @@ impl Run {
                 txt,
                 "{desc} | 1% low {low:.2} FPS | p99 {p99:.2} ms | Intervalos >50 ms {hitches} | >100 ms {severe}"
             );
+            // Goldkuste B2-11B: extended frame-time diagnostics.
+            if stream.len() >= 1000 {
+                let n = stream.len().div_ceil(1000);
+                let sum = stream.iter().rev().take(n).sum::<u64>();
+                let low = if sum == 0 {
+                    0.0
+                } else {
+                    US as f64 * n as f64 / sum as f64
+                };
+                let p999 = stream[
+                    (stream.len() * 999).div_ceil(1000) - 1
+                ] as f64 / 1000.0;
+
+                let _ = writeln!(
+                    txt,
+                    "{desc} | 0.1% low {low:.2} FPS | p99.9 {p999:.2} ms"
+                );
+            } else {
+                let _ = writeln!(
+                    txt,
+                    "{desc} | 0.1% low N/D (menos de 1000 intervalos)"
+                );
+            }
         }
         let ms = |j: usize| totals[j] as f64 / frames.max(1) as f64 / 1000.0;
         let _ = writeln!(
@@ -367,6 +390,21 @@ mod tests {
         }
         r
     }
+    #[test]
+    fn extended_lows_measure_the_slowest_intervals() {
+        let mut r = Run::new(None);
+
+        r.dt[0] = vec![10_000; 1000];
+        r.dt[0][999] = 100_000;
+        r.dt[1] = vec![10_000; 10];
+
+        let (report, _) = r.report();
+
+        assert!(report.contains("Motor | 1% low 52.63 FPS"));
+        assert!(report.contains("Motor | 0.1% low 10.00 FPS | p99.9 10.00 ms"));
+        assert!(report.contains("Salida | 0.1% low N/D"));
+    }
+
     #[test]
     fn exact() {
         let mut r = trial(100);
