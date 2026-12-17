@@ -36,3 +36,7 @@
 # Exclude third-party dependencies
 /third-party/** linguist-vendored=true
 /crates/bogdy-gpu/d3d12ma/** linguist-vendored=true
+
+# Exclude shaders from language detection
+*.hlsl linguist-detectable=false
+*.hlsli linguist-detectable=false
