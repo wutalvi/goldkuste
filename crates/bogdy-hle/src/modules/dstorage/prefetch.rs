@@ -268,34 +268,45 @@ pub(super) fn active() -> bool {
 
 /// A physical read of the title's source file.
 pub(super) fn on_read(name: &str, offset: u64, len: u64) {
-    if len == 0 || offset.checked_add(len).is_none() {
+    if len == 0 {
         return;
     }
+    let Some(end) = offset.checked_add(len) else {
+        return;
+    };
+
     let mut guard = recorder();
     let Some(r) = guard.as_mut() else { return };
-    let t = START.get().map_or(0, |s| s.elapsed().as_millis() as u32);
-    if RECORDING.load(Relaxed) && SCENE_MS.load(Relaxed) == u32::MAX && bogdy_gpu::HEAVY_SCENE_SEEN.load(Relaxed) {
+
+    // Goldkuste A3-04: timestamps are only needed while recording.
+    let recording = RECORDING.load(Relaxed);
+    let t = if recording {
+        START.get().map_or(0, |s| s.elapsed().as_millis() as u32)
+    } else {
+        0
+    };
+
+    if recording && SCENE_MS.load(Relaxed) == u32::MAX
+        && bogdy_gpu::HEAVY_SCENE_SEEN.load(Relaxed)
+    {
         SCENE_MS.store(t, Relaxed);
     }
-    let file = match r.index.get(name) {
-        Some(&f) => f,
-        None => {
-            r.names.push(name.into());
-            let f = r.names.len() as u32 - 1;
-            r.index.insert(name.into(), f);
-            f
-        }
-    };
+
+    let file = map_file(r, name);
+
     if PREFETCHING.load(Relaxed) {
         ALL_READS.fetch_add(1, Relaxed);
         ALL_BYTES.fetch_add(len, Relaxed);
-        if r.done.get(&file).is_some_and(|s| s.contains(offset, offset + len)) {
+
+        if r.done.get(&file).is_some_and(|s| s.contains(offset, end)) {
             HIT_READS.fetch_add(1, Relaxed);
             HIT_BYTES.fetch_add(len, Relaxed);
         }
     }
-    if RECORDING.load(Relaxed) {
+
+    if recording {
         r.events.push(Range { file, offset, len, t });
+
         if r.events.len() >= MAX_EVENTS {
             RECORDING.store(false, Relaxed);
             ACTIVE.store(PREFETCHING.load(Relaxed), Relaxed);
