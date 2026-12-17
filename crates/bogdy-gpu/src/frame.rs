@@ -126,6 +126,20 @@ impl FrameClock {
         self.timer = Some(Clock { start: Instant::now(), interval, first });
     }
 
+    /// Goldkuste B2-05: preserve the live clock while stale title
+    /// requests resolve to the interval already applied by F10.
+    fn apply_title_interval(&mut self, interval: Duration, frame: u64) {
+        let protected = self.live.is_some_and(|(_, until)| frame <= until);
+        let same_interval = self.timer.as_ref()
+            .is_some_and(|timer| timer.interval == interval);
+
+        if protected && same_interval {
+            return;
+        }
+
+        self.restart(interval);
+    }
+
     fn effective_interval_us(&self, asked_us: u32, frame: u64) -> Duration {
         if let Some((interval, until)) = self.live && frame <= until {
             return interval;
@@ -171,11 +185,12 @@ pub(crate) extern "system" fn set_interval(
 ) -> HRESULT {
     let interval = {
         let mut clock = clock();
-        let interval = clock.effective_interval_us(length, current());
+        let frame = current();
+        let interval = clock.effective_interval_us(length, frame);
         if clock.high_rate && matches!(length, 16_666 | 16_667) && interval < Duration::from_micros(16_666) {
             crate::lab200::correction();
         }
-        clock.restart(interval);
+        clock.apply_title_interval(interval, frame);
         interval
     };
     tracing::info!(?interval, asked_us = length, "frame interval: asked by the title");
@@ -393,6 +408,43 @@ mod tests {
         assert!(t0.elapsed() < Duration::from_millis(5));
 
         sleep_then_spin(Duration::MAX);
+    }
+
+    #[test]
+    fn protected_title_requests_preserve_the_live_clock_phase() {
+        let mut clock = FrameClock::default();
+
+        clock.apply(Some(60), None, 100);
+
+        let interval = Duration::from_micros(16667);
+        let original_start = Instant::now() - Duration::from_secs(2);
+
+        clock.timer.as_mut().unwrap().start = original_start;
+
+        for frame in 100..=104 {
+            let effective = clock.effective_interval_us(33333, frame);
+            assert_eq!(effective, interval);
+
+            clock.apply_title_interval(effective, frame);
+
+            assert_eq!(
+                clock.timer.as_ref().unwrap().start,
+                original_start
+            );
+        }
+
+        // Outside the protected window the title can restart its clock.
+        clock.apply_title_interval(interval, 105);
+        assert!(clock.timer.as_ref().unwrap().start > original_start);
+
+        // A genuinely different interval still restarts the clock.
+        let changed = Duration::from_millis(25);
+        clock.apply_title_interval(changed, 105);
+
+        assert_eq!(
+            clock.timer.as_ref().unwrap().interval,
+            changed
+        );
     }
 
     #[test]
