@@ -1599,6 +1599,19 @@ fn promote_pending(
     if pending.is_empty() {
         return (None, 0);
     }
+    // Goldkuste 2.6.3: claim a single pending recording directly.
+    // No other promoted recording needs to be queued or woken.
+    if pending.len() == 1 {
+        let mut ready = held(queue);
+        let rec = &pending[0];
+        if !ready.queue.is_empty() && !rec.done() {
+            let first = ready.queue.iter()
+                .position(|r| Arc::ptr_eq(r, rec))
+                .and_then(|pos| ready.queue.remove(pos));
+            return (first, 0);
+        }
+        return (None, 0);
+    }
     let mut promoted = smallvec::SmallVec::<[Arc<Recording>; 32]>::new();
     let mut ready = held(queue);
     for rec in pending {
@@ -2791,6 +2804,47 @@ mod scheduler_tests {
             [direct_ptr, back_ptr, std::ptr::null(), back_ptr]
         );
         assert!(submitted(&[gap]).is_empty());
+    }
+
+    #[test]
+    fn single_pending_claim_preserves_other_jobs_and_needs_no_wake() {
+        for by_size in [false, true] {
+            let rec = job(true);
+            let other = job(false);
+            let mut pending = [rec.clone()];
+            let queue = Mutex::new(ReadyQueue {
+                queue: VecDeque::from([other.clone(), rec.clone()]),
+                idle: 4,
+            });
+
+            let (first, wake) = promote_pending(&mut pending, &queue, by_size);
+            assert!(Arc::ptr_eq(&first.unwrap(), &rec));
+            assert_eq!(wake, 0);
+
+            let (first, wake) = promote_pending(&mut pending, &queue, by_size);
+            assert!(first.is_none());
+            assert_eq!(wake, 0);
+
+            let ready = held(&queue);
+            assert_eq!(ready.queue.len(), 1);
+            assert!(Arc::ptr_eq(&ready.queue[0], &other));
+        }
+    }
+
+    #[test]
+    fn single_pending_completed_recording_is_not_claimed() {
+        let rec = job(true);
+        rec.done.store(true, Release);
+        let mut pending = [rec.clone()];
+        let queue = Mutex::new(ReadyQueue {
+            queue: VecDeque::from([rec.clone()]),
+            idle: 4,
+        });
+
+        let (first, wake) = promote_pending(&mut pending, &queue, true);
+        assert!(first.is_none());
+        assert_eq!(wake, 0);
+        assert_eq!(held(&queue).queue.len(), 1);
     }
 
     #[test]
