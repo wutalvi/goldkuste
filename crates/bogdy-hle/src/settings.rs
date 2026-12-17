@@ -584,6 +584,21 @@ fn fresh_launcher_mode(file: &file::File) -> Option<usize> {
 /// Set by `ENV_AMD.ps1` when the player's own `host_ray_tracing = off` is what it turned into the
 /// lowest ray-tracing preset (BOGDY_RT=hardware, BOGDY_RT_PRESET=off): a caller's BOGDY_RT=off sets none.
 const RT_OFF_FROM_FILE: &str = "VICTORY_RT_OFF_FROM_FILE";
+const RT_PRESET_OFF_FROM_FILE: &str = "VICTORY_RT_PRESET_OFF_FROM_FILE";
+
+/// Goldkuste B1-01: an automatic safety preset is a start value,
+/// not a permanent menu override.
+fn unfix_rt_preset(o: &mut Opt, scripted: bool) {
+    if scripted
+        && o.def.target == Target::RtPreset
+        && o.env.as_ref().is_some_and(|(t, _)| t == "off")
+    {
+        if let Some(off) = o.def.choices.iter().position(|c| c.text == "off") {
+            o.running = Some(off);
+            o.env = None;
+        }
+    }
+}
 
 /// The host ray-tracing row's variable as this run's start value rather than a fixed one, where
 /// the start script made it from the file's own `off` (`scripted`): the row keeps showing the
@@ -972,6 +987,10 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             unfix_start_size(o, std::env::var_os(RESOLUTION_SOURCE).is_some());
         }
         o.running = o.wanted;
+        unfix_rt_preset(
+            o,
+            std::env::var(RT_PRESET_OFF_FROM_FILE).as_deref() == Ok("1"),
+        );
     }
     opts
 }
@@ -2358,6 +2377,43 @@ mod picture_mode_tests {
             assert_eq!(picture_mode_picks(&opts(), i).len(), m.sets.len(), "{}", m.key);
             assert!(matches!(m.console, "series-s" | "series-x"));
         }
+    }
+
+    #[test]
+    fn automatic_rt_preset_stays_editable_without_changing_running_value() {
+        let mut opts = opts();
+        let o = opts.iter_mut()
+            .find(|o| o.def.target == Target::RtPreset)
+            .unwrap();
+
+        let full = parse(o.def, "full").unwrap();
+        let off = parse(o.def, "off").unwrap();
+
+        o.wanted = full;
+        o.running = full;
+        o.env = Some(("off".to_owned(), 0.0));
+
+        crate::settings::unfix_rt_preset(o, true);
+
+        assert!(o.env.is_none());
+        assert_eq!(o.wanted, full);
+        assert_eq!(o.running, off);
+        assert_eq!(o.written(), Some(0.0));
+    }
+
+    #[test]
+    fn explicit_rt_preset_remains_locked() {
+        let mut opts = opts();
+        let o = opts.iter_mut()
+            .find(|o| o.def.target == Target::RtPreset)
+            .unwrap();
+
+        o.env = Some(("off".to_owned(), 0.0));
+
+        crate::settings::unfix_rt_preset(o, false);
+
+        assert!(o.env.is_some());
+        assert_eq!(o.written(), Some(0.0));
     }
 
     #[test]

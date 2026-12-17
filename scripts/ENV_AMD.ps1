@@ -377,6 +377,7 @@ function Set-BogdyEngineEnvironment {
         Write-Host "Picture mode $($env:VICTORY_PICTURE_MODE): Xbox $($pictureMode.Console), output size $(if ($env:BOGDY_RESOLUTION) { $env:BOGDY_RESOLUTION } else { "the title's own" })."
     }
     # 4. AMD only. A value the caller set wins (0 turns a switch off).
+    Remove-Item Env:VICTORY_RT_PRESET_OFF_FROM_FILE -ErrorAction SilentlyContinue
     if ($vendor -ne 'AMD') {
         Write-Host "Card: $vendor; the engine's own defaults (no AMD-only settings)"
         if ($vendor -eq 'INTEL') { Write-Host 'Intel Arc support is experimental: not tested on an Arc card by this project.' }
@@ -398,6 +399,9 @@ function Set-BogdyEngineEnvironment {
     # VICTORY_RT_TRUE_OFF=1 keeps the full off, to reproduce the hang with BOGDY_D3D12_DRED=1.
     if ($rtOff -and "$env:VICTORY_RT_TRUE_OFF" -ne '1' -and -not (Test-BogdyOlderRadeon $cardNames)) {
         $env:BOGDY_RT = 'hardware'
+        if ($rtOffFromFile -and [string]::IsNullOrWhiteSpace($env:BOGDY_RT_PRESET)) {
+            $env:VICTORY_RT_PRESET_OFF_FROM_FILE = '1'
+        }
         $env:BOGDY_RT_PRESET = 'off'
         if ($rtOffFromFile) { $env:VICTORY_RT_OFF_FROM_FILE = '1' }
         Write-Host 'Ray tracing off: the lowest preset (full off hangs some Radeon cards).'
