@@ -133,6 +133,8 @@ static ASKED: AtomicU64 = AtomicU64::new(0);
 /// Whether a storage read the layer serves, not finished, writes `[at, at +
 /// len)` (`bogdy_hle` dstorage `destination_in_flight`).
 static IN_FLIGHT: OnceLock<fn(usize, usize) -> bool> = OnceLock::new();
+/// Pending destination writes in the sixteen 4 KiB slots of an arena page.
+static IN_FLIGHT_SLOTS: OnceLock<fn(usize) -> u16> = OnceLock::new();
 /// The arena's start and length, from [`open`].
 static ARENA: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 /// The length of the reservation [`open`] was given, which the title is told as its windows'
@@ -158,11 +160,18 @@ pub(crate) fn in_arena(at: usize, len: usize) -> bool {
 
 /// The front end replaced the pager's entry points; `title` is where the
 /// title keeps its lock and counters, `in_flight` whether a storage read
-/// still writes a range, and `budget` the launch's category-scaling target.
+/// still writes a range, `in_flight_slots` the mask for a 64 KiB page,
+/// and `budget` the launch's category-scaling target.
 /// Call before the title runs.
-pub fn install(title: Title, in_flight: fn(usize, usize) -> bool, budget: Option<u64>) {
+pub fn install(
+    title: Title,
+    in_flight: fn(usize, usize) -> bool,
+    in_flight_slots: fn(usize) -> u16,
+    budget: Option<u64>,
+) {
     let _ = TITLE.set(title);
     let _ = IN_FLIGHT.set(in_flight);
+    let _ = IN_FLIGHT_SLOTS.set(in_flight_slots);
     ASKED.store(budget.unwrap_or(0), Relaxed);
 }
 
@@ -661,6 +670,24 @@ impl State {
         written
     }
 
+    /// Goldkuste: one scheduler snapshot for all slots of a small page.
+    fn written_slots(&self, base: usize) -> u16 {
+        let started = std::time::Instant::now();
+        let mask = if let Some(f) = IN_FLIGHT_SLOTS.get() {
+            f(base)
+        } else if let Some(f) = IN_FLIGHT.get() {
+            // Conservative fallback if only the original callback was installed.
+            (0..16).fold(0u16, |mask, slot| {
+                if f(base + slot * SLOT, SLOT) { mask | (1 << slot) } else { mask }
+            })
+        } else {
+            0
+        };
+        add(IN_FLIGHT_ASKS, 1);
+        add(IN_FLIGHT_NS, started.elapsed().as_nanos() as u64);
+        mask
+    }
+
     /// A block nothing holds any more, its first `committed` pages
     /// committed, goes back to the free ones and its pages to the system,
     /// unless a storage read still writes it: then it rests as it is.
@@ -815,7 +842,7 @@ impl State {
         &self,
         n: u32,
         gpu: bool,
-        mut written: impl FnMut(usize, usize) -> bool,
+        mut written: impl FnMut(usize) -> u16,
     ) -> Option<(u32, u32)> {
         let runs = &self.runs[usize::from(gpu)];
         let first = (n as usize..=16)
@@ -823,10 +850,26 @@ impl State {
             .min()?;
         let mut try_page = |page| {
             let base = self.address(page);
+            let busy = written(base);
+            let mask = ((1u32 << n) - 1) as u16;
+            let mut blocked = false;
             let slot = first_fit(self.small[&page].used, n, |slot| {
-                !written(base + slot as usize * SLOT, n as usize * SLOT)
-            })?;
-            Some((page, slot))
+                let pending = busy & (mask << slot) != 0;
+                blocked |= pending;
+                !pending
+            });
+            if blocked {
+                static BLOCKED: AtomicU64 = AtomicU64::new(0);
+                let count = BLOCKED.fetch_add(1, Relaxed) + 1;
+                if count.is_power_of_two() {
+                    tracing::warn!(
+                        count,
+                        bytes = n as usize * SLOT,
+                        "Goldkuste: prevented small slot reuse during pending storage write"
+                    );
+                }
+            }
+            slot.map(|slot| (page, slot))
         };
         if let Some(found) = try_page(first) {
             return Some(found);
@@ -842,22 +885,7 @@ impl State {
     /// if that fits within the budget.
     fn slots(&mut self, t: &Locked, n: u32, gpu: bool) -> Option<usize> {
         if n <= 15 {
-            let checked = |at, len| {
-                let pending = Self::written_range(at, len);
-                if pending {
-                    static BLOCKED: AtomicU64 = AtomicU64::new(0);
-                    let count = BLOCKED.fetch_add(1, Relaxed) + 1;
-                    if count.is_power_of_two() {
-                        tracing::warn!(
-                            count,
-                            bytes = len,
-                            "Goldkuste: prevented small slot reuse during pending storage write"
-                        );
-                    }
-                }
-                pending
-            };
-            if let Some((page, slot)) = self.reusable_slot(n, gpu, checked) {
+            if let Some((page, slot)) = self.reusable_slot(n, gpu, |base| self.written_slots(base)) {
                 let mut s = self.small[&page];
                 s.used |= (((1u32 << n) - 1) as u16) << slot;
                 self.set_small(page, s);
@@ -1901,11 +1929,14 @@ mod tests {
         st.set_small(0, Small { gpu: false, used: 1 });
         // Slot 2 is still being written. A two-slot run starting at slot 1
         // overlaps it even though both slots are free in the bitmap.
-        let pending = base + 2 * SLOT;
-        assert_eq!(st.reusable_slot(2, false, |at, len| {
-            at < pending + SLOT && pending < at + len
+        let mut queries = 0;
+        assert_eq!(st.reusable_slot(2, false, |at| {
+            assert_eq!(at, base);
+            queries += 1;
+            1 << 2
         }), Some((0, 3)));
-        assert_eq!(st.reusable_slot(2, false, |_, _| false), Some((0, 1)));
+        assert_eq!(queries, 1, "one snapshot despite rejected candidate runs");
+        assert_eq!(st.reusable_slot(2, false, |_| 0), Some((0, 1)));
     }
 
     #[test]
@@ -1915,9 +1946,11 @@ mod tests {
         st.set_small(0, Small { gpu: false, used: 1 });
         st.set_small(1, Small { gpu: false, used: 1 });
         st.set_small(2, Small { gpu: true, used: 1 });
-        assert_eq!(st.reusable_slot(1, false, |at, _| at < base + PAGE), Some((1, 1)));
-        assert_eq!(st.reusable_slot(1, false, |_, _| true), None);
-        assert_eq!(st.reusable_slot(1, false, |_, _| false), Some((0, 1)));
+        assert_eq!(st.reusable_slot(1, false, |at| if at == base { u16::MAX } else { 0 }), Some((1, 1)));
+        let mut queries = 0;
+        assert_eq!(st.reusable_slot(1, false, |_| { queries += 1; u16::MAX }), None);
+        assert_eq!(queries, 2, "each eligible CPU page is scanned once");
+        assert_eq!(st.reusable_slot(1, false, |_| 0), Some((0, 1)));
     }
 
     #[test]
@@ -2126,6 +2159,7 @@ mod tests {
                     categories: TEST_CATEGORIES[0].as_ptr() as usize,
                 },
                 |_, _| false,
+                |_| 0,
                 None,
             );
             let len = pages * PAGE;

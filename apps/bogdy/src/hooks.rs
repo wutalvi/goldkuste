@@ -1107,6 +1107,7 @@ pub fn stream_pager(blake3_hex: &str, base: usize, budget: Option<u64>) -> Resul
             categories: base + p.categories,
         },
         bogdy_hle::modules::dstorage::destination_in_flight,
+        bogdy_hle::modules::dstorage::destination_slots_in_flight,
         budget,
     );
     for (name, f, hook) in replacements {

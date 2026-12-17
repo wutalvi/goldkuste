@@ -1070,6 +1070,17 @@ impl Lane {
         self.unsubmitted.len() + self.reads.len() + self.statuses.len() + self.running.len()
     }
 
+    /// Keep future errors, reporting only the first earlier failure.
+    /// A successful batch need not split or replace the failure map.
+    fn take_failure_before(&mut self, seq: u64) -> Option<HRESULT> {
+        let (&first_seq, &first) = self.failures.first_key_value()?;
+        if first_seq >= seq {
+            return None;
+        }
+        self.failures = self.failures.split_off(&seq);
+        Some(first)
+    }
+
     /// Writes the status entries whose earlier reads have all finished.
     fn flush(&mut self) {
         while let Some(&(seq, _)) = self.statuses.front() {
@@ -1080,10 +1091,7 @@ impl Lane {
             let Some((_, status)) = self.statuses.pop_front() else {
                 return;
             };
-            let later = self.failures.split_off(&seq);
-            let first = std::mem::replace(&mut self.failures, later)
-                .into_values()
-                .next();
+            let first = self.take_failure_before(seq);
             status
                 .entry()
                 .store(first.unwrap_or(S_OK), Ordering::Release);
@@ -1260,11 +1268,42 @@ pub fn destination_in_flight(at: usize, len: usize) -> bool {
     let end = at.saturating_add(len.max(1));
     let meets = |d: Option<(usize, usize)>| d.is_some_and(|(a, n)| a < end && at < a.saturating_add(n.max(1)));
     let lanes = scheduler.lock();
+    any_destination(&lanes, meets)
+}
+
+fn any_destination(lanes: &Lanes, mut test: impl FnMut(Option<(usize, usize)>) -> bool) -> bool {
     lanes.lanes.values().any(|l| {
-        l.unsubmitted.iter().any(|c| matches!(c, Command::Read(r, _) if meets(r.address_destination())))
-            || l.reads.iter().any(|r| meets(r.1.address_destination()))
-            || l.running.values().any(|&d| meets(d))
+        l.unsubmitted.iter().any(|c| matches!(c, Command::Read(r, _) if test(r.address_destination())))
+            || l.reads.iter().any(|r| test(r.1.address_destination()))
+            || l.running.values().any(|&d| test(d))
     })
+}
+
+/// The 4 KiB slots of a 64 KiB arena page touched by a destination.
+fn destination_slot_mask(base: usize, destination: Option<(usize, usize)>) -> u16 {
+    const SLOT: usize = 4096;
+    let Some((at, len)) = destination else { return 0 };
+    let first = base.max(at);
+    let end = base.saturating_add(16 * SLOT).min(at.saturating_add(len.max(1)));
+    if first >= end {
+        return 0;
+    }
+    let first = (first - base) / SLOT;
+    let last = (end - 1 - base) / SLOT;
+    (((1u32 << (last - first + 1)) - 1) << first) as u16
+}
+
+/// Goldkuste: snapshot every pending address-based write to a small page
+/// under one scheduler lock, rather than scan for each candidate slot run.
+pub fn destination_slots_in_flight(base: usize) -> u16 {
+    let Some(scheduler) = scheduler() else { return 0 };
+    let lanes = scheduler.lock();
+    let mut mask = 0u16;
+    any_destination(&lanes, |destination| {
+        mask |= destination_slot_mask(base, destination);
+        mask == u16::MAX
+    });
+    mask
 }
 
 // Request options.
@@ -1941,6 +1980,48 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
+
+    #[test]
+    fn small_page_mask_matches_individual_range_checks() {
+        let base = 0x100000usize;
+        for destination in [
+            None,
+            Some((base - 1, 1)),
+            Some((base - 1, 2)),
+            Some((base + 4095, 2)),
+            Some((base + 4096, 0)),
+            Some((base + 65535, 2)),
+            Some((base + 65536, 1)),
+            Some((base - 4096, 73728)),
+            Some((base, usize::MAX)),
+        ] {
+            let mut expected = 0u16;
+            for slot in 0..16 {
+                let start = base + slot * 4096;
+                if destination.is_some_and(|(at, len)| {
+                    at < start + 4096 && start < at.saturating_add(len.max(1))
+                }) {
+                    expected |= 1 << slot;
+                }
+            }
+            assert_eq!(destination_slot_mask(base, destination), expected, "{destination:?}");
+        }
+    }
+
+    #[test]
+    fn successful_status_preserves_future_failures() {
+        let mut lane = Lane::new(0, 8);
+        assert_eq!(lane.take_failure_before(3), None);
+        lane.failures.insert(3, E_INVALIDARG);
+        lane.failures.insert(4, E_NOTIMPL);
+        lane.failures.insert(8, E_NOTIMPL);
+        assert_eq!(lane.take_failure_before(3), None);
+        assert_eq!(lane.failures.len(), 3);
+        assert_eq!(lane.take_failure_before(5), Some(E_INVALIDARG));
+        assert_eq!(lane.failures.len(), 1);
+        assert_eq!(lane.take_failure_before(9), Some(E_NOTIMPL));
+        assert!(lane.failures.is_empty());
+    }
 
     #[test]
     fn should_read_the_worker_priority_switch() {
