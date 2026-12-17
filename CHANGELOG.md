@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.6.4] - 2026-12-17
+
+### Graphics and GPU Synchronization
+
+- Corrected DirectX 12 compute queue texture layout mapping.
+- Used official SDK layout constants.
+- Corrected texture access classification.
+- Added compute barrier regression tests.
+
+### Submit Ahead
+
+- Hardened concurrent pending-work detection.
+- Corrected completion and enqueue counter observation order.
+- Preserved asynchronous submission behavior.
+
+### Save Data and Runtime
+
+- Introduced version-specific 2.6.4 user data.
+- Added first-launch migration from the newest available supported version.
+- Preserved original saves and existing destination data.
+- Updated runtime version labels and Discord Rich Presence.
+
+### Distribution
+
+- Windows x64 Zen 5 edition (`znver5`).
+- Windows x64 Universal edition (`x86-64-v3`).
+- Engine build commit: `f888a0df`.
+- SHA256 integrity manifests.
+- Final gameplay and cross-hardware validation pending.
+
+---
+
 ## [2.6.3] - 2026-12-17
 
 ### Performance
