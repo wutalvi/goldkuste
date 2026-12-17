@@ -4,7 +4,7 @@
 
 ### AMD OPTIMIZED COMPATIBILITY PROJECT
 
-![Version](https://img.shields.io/badge/VERSION-2.6.0-FF8B85?style=for-the-badge)
+![Version](https://img.shields.io/badge/VERSION-2.6.1-FF8B85?style=for-the-badge)
 ![Channel](https://img.shields.io/badge/CHANNEL-STABLE-65D6A6?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS_x64-20202C?style=for-the-badge)
 
@@ -104,7 +104,7 @@ la gestión de hilos, la estabilidad y la carga de recursos.
 
 <div align="center">
 
-**GOLDKÜSTE — 2.6.0 STABLE**
+**GOLDKÜSTE — 2.6.1 STABLE**
 
 Developed by WUTAL
 
