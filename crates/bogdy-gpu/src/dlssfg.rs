@@ -892,9 +892,13 @@ pub(crate) fn submitted(lists: &[This]) {
 }
 
 fn submit_pending<T>(pending: &mut Vec<(usize, Option<T>)>, lists: &[This], mut submit: impl FnMut(Option<T>)) {
+    // Submission order comes from lists, not the pending storage order.
     for &list in lists {
+        if pending.is_empty() {
+            break;
+        }
         if let Some(i) = pending.iter().position(|(k, _)| *k == list as usize) {
-            submit(pending.remove(i).1);
+            submit(pending.swap_remove(i).1);
         }
     }
 }
@@ -3126,6 +3130,43 @@ mod tests {
         record(&mut pending, a, None);
         record(&mut pending, b, Some(false));
         assert_eq!(present(&mut pending, &[b, a]), None);
+    }
+
+    #[test]
+    fn pending_removal_preserves_submission_order_and_misses() {
+        use super::{This, record_pending, submit_pending};
+
+        let ids = [0u32; 5];
+        let [a, b, c, d, unrelated]: [This; 5] =
+            ids.each_ref().map(|id| std::ptr::from_ref(id).cast());
+
+        let mut pending = Vec::new();
+
+        record_pending(&mut pending, a as usize, Some(1));
+        record_pending(&mut pending, b as usize, None);
+        record_pending(&mut pending, c as usize, Some(3));
+        record_pending(&mut pending, d as usize, Some(4));
+
+        let mut events = Vec::new();
+
+        submit_pending(
+            &mut pending,
+            &[unrelated, b, a, b, c],
+            |input| events.push(input),
+        );
+
+        assert_eq!(events, [None, Some(1), Some(3)]);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].0, d as usize);
+
+        submit_pending(
+            &mut pending,
+            &[d, d, unrelated, a],
+            |input| events.push(input),
+        );
+
+        assert_eq!(events, [None, Some(1), Some(3), Some(4)]);
+        assert!(pending.is_empty());
     }
 
     #[test]
