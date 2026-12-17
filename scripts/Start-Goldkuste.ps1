@@ -1,0 +1,96 @@
+[CmdletBinding()]
+param(
+    [string]$GameDirectory,
+    [switch]$Diagnostics
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$root = Split-Path -Parent $PSScriptRoot
+$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.0'
+
+$data = Join-Path $home_ 'data'
+$cache = Join-Path $home_ 'bogdy-cache'
+$logs = Join-Path $home_ 'logs'
+$results = Join-Path $home_ ('resultados\' + (Get-Date -Format yyyyMMdd-HHmmssfff))
+$gameNote = Join-Path $home_ 'game-folder.txt'
+
+if (Get-Process victory-amd,game_scarlett_master -ErrorAction SilentlyContinue) {
+    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.0.'
+}
+
+if ([string]::IsNullOrWhiteSpace($GameDirectory) -and (Test-Path -LiteralPath $gameNote -PathType Leaf)) {
+    $GameDirectory = (Get-Content -LiteralPath $gameNote -Raw).Trim()
+}
+
+if ([string]::IsNullOrWhiteSpace($GameDirectory) -or !(Test-Path -LiteralPath (Join-Path $GameDirectory 'game_scarlett_master.exe') -PathType Leaf)) {
+    $GameDirectory = (Read-Host 'Carpeta de tu instalacion local autorizada del juego').Trim().Trim('"')
+}
+
+if ([string]::IsNullOrWhiteSpace($GameDirectory)) {
+    throw 'No se ha indicado una carpeta.'
+}
+
+$GameDirectory = (Get-Item -LiteralPath $GameDirectory).FullName
+
+if (!(Test-Path -LiteralPath (Join-Path $GameDirectory 'game_scarlett_master.exe') -PathType Leaf)) {
+    throw 'La carpeta indicada no contiene el ejecutable del juego.'
+}
+
+# Reset temporary performance and diagnostic overrides.
+$temporarySwitches = @(
+    'VICTORY_200_DIR'
+    'VICTORY_200_PROFILE'
+    'VICTORY_F10_START'
+    'VICTORY_LAUNCHER_SWITCHES'
+    'BOGDY_FRAME_RATE'
+    'BOGDY_PROFILE'
+    'BOGDY_LOG'
+    'BOGDY_D3D12_DRED'
+    'BOGDY_TRACY_WAIT'
+    'BOGDY_TRACY_FINE'
+)
+
+foreach ($name in $temporarySwitches) {
+    [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+}
+
+New-Item -ItemType Directory -Force $home_, $data, $cache, $logs, $results | Out-Null
+
+Set-Content -LiteralPath $gameNote -Value $GameDirectory -Encoding utf8NoBOM
+
+# Goldkuste 2.6.0 Stable configuration.
+$env:VICTORY_NO_AUTO_DEPS = '1'
+$env:VICTORY_200_PROFILE = 'B'
+
+if ($Diagnostics) {
+    $env:VICTORY_200_DIR = $results
+}
+
+# AMD Zen 5 / RDNA 4.
+$env:BOGDY_THIN_THREADS = '14'
+$env:BOGDY_DSTORAGE_WORKERS = '12'
+$env:BOGDY_ASYNC_COMPUTE = '1'
+$env:BOGDY_SUBMIT_AHEAD = '1'
+$env:BOGDY_DSTORAGE_YIELD_MS = '4'
+$env:BOGDY_DSTORAGE_PREFETCH_MB = '6144'
+$env:BOGDY_FSR_FG_PROXY = '0'
+$env:BOGDY_PERF_OVERLAY = '1'
+$env:BOGDY_BORDERLESS_STRETCH = '1'
+
+# Unlimited FPS and persistent F10 settings.
+Write-Host 'Goldkuste 2.6.0 Stable | AMD Zen 5 / RDNA 4' -ForegroundColor Cyan
+
+if ($Diagnostics) {
+    Write-Host "F11: $results"
+}
+
+& (Join-Path $PSScriptRoot 'PLAY_AMD.ps1') `
+    -GameDirectory $GameDirectory `
+    -DataDirectory $data `
+    -CacheDirectory $cache `
+    -LogDirectory $logs `
+    -Console series-s
+
+exit $LASTEXITCODE

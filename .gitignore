@@ -81,3 +81,20 @@ Desktop.ini
 
 # Preserve dependency lockfile
 !Cargo.lock
+
+# Goldkuste local development
+/.goldkuste-backups/
+/target-amd-znver5/
+**/target-amd-znver5/
+
+# Additional local backups
+*.rpc-backup
+*.backup-*
+*.bak-*
+
+# Shader sources pending redistribution review
+/shaders/
+/shader-replace/
+/shader-replace-amd/
+*.dxil
+*.dxbc

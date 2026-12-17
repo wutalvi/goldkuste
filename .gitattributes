@@ -24,3 +24,8 @@
 # Preserve original third-party license files
 /licenses/** -text -whitespace
 /LICENSE -text -whitespace
+
+# Preserve third-party source formatting
+/third-party/** -text -whitespace
+/crates/bogdy-gpu/d3d12ma/** -text -whitespace
+/packaging/licenses/** -text -whitespace
