@@ -2,7 +2,7 @@
 
 **Performance-oriented console-to-PC compatibility project.**
 
-![Version](https://img.shields.io/badge/version-2.6.1-blue)
+![Version](https://img.shields.io/badge/version-2.6.2-blue)
 ![Channel](https://img.shields.io/badge/channel-stable-success)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
@@ -10,11 +10,14 @@
 
 Developed and maintained by **WUTAL**.
 
+[Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases) |
+[Discord Community](https://discord.gg/HVtNzWqhGq)
+
 ---
 
 ## Overview
 
-Goldküste is a performance-oriented compatibility project based on VIctory by Bogdy.
+Goldküste is an independent compatibility project based on VIctory by Bogdy.
 
 Development focuses on CPU scheduling, graphics translation, rendering stability, memory management, hardware compatibility and frame-time consistency.
 
@@ -24,63 +27,103 @@ Goldküste is not an original game engine.
 
 | Property | Details |
 | :--- | :--- |
-| Version | 2.6.1 Stable |
+| Version | 2.6.2 Stable |
 | Channel | Stable |
-| Release date | December 17, 2026 |
 | Platform | Windows x64 |
 | Editions | Zen 5 / Universal |
-| Release commit | `55dada7` |
-| Package integrity | SHA256 verified |
+| Engine build commit | `943f0b42` |
+| Build profile | AMD optimized |
+| Package integrity | SHA256 |
 | Development | WUTAL |
 
-## Technical improvements
+## What's new in 2.6.2
+
+### Memory Management
+
+- Prevents premature reuse of small memory slots while storage writes are still pending.
+- Improves address validation before narrowing page indices.
+- Prevents integer overflow during memory slot rounding.
+- Adds regression tests for overlapping storage operations and extreme allocation sizes.
+
+### GPU Command Processing
+
+- Reuses temporary queue snapshots across processing passes.
+- Reduces dynamic memory allocations for small waiting queues.
+- Preserves command ordering and existing synchronization behavior.
+
+### Stability and Diagnostics
+
+- Generates individually named crash minidumps.
+- Prevents existing crash dumps from being overwritten.
+- Adds diagnostics for blocked memory slot reuse.
+- Preserves existing minidump privacy filtering and size limits.
+
+### Runtime and Integration
+
+- Updated Discord Rich Presence.
+- Updated official Discord invitation.
+- Dedicated 2.6.2 cache and diagnostic directories.
+- Preserved existing save data location.
+
+## Technical features
 
 ### CPU & Worker Scheduling
 
 - Selective worker notifications.
 - Reduced redundant thread wake-ups.
 - Optimized command translation.
-- Reduced allocation overhead.
-- Improved queue processing.
-- Adaptive worker configuration.
+- Reduced temporary allocation overhead.
+- Fixed and adaptive worker configurations.
 
 ### Graphics & Rendering
 
 - AMD FidelityFX Super Resolution integration.
 - Frame Generation support.
-- Temporal history corrections.
-- Ray Tracing stability improvements.
+- Temporal history management.
+- Ray Tracing compatibility improvements.
 - Hardware-aware rendering configuration.
 
 ### Memory & Streaming
 
-- DirectStorage request processing improvements.
-- Optimized prefetching.
+- DirectStorage request processing.
+- Configurable prefetching.
 - Texture streaming improvements.
-- Memory management optimizations.
-- Reduced synchronization overhead.
-- Frame-time consistency improvements.
+- Memory budget management.
+- Protected memory slot reuse.
+- GPU queue allocation optimizations.
 
 ## Available editions
 
 ### Zen 5 Edition
 
-Dedicated build targeting AMD Zen 5 processors.
+Dedicated compilation targeting AMD Zen 5 processors.
 
-Recommended for compatible AMD Ryzen Zen 5 systems.
+| Property | Value |
+| :--- | :--- |
+| CPU target | `znver5` |
+| Platform | Windows x64 |
+| Build profile | AMD optimized |
+| Recommended hardware | AMD Zen 5 |
 
 ### Universal Edition
 
-General-purpose build targeting a wider range of compatible AMD and Intel processors.
+General-purpose compilation targeting a wider range of compatible AMD and Intel processors.
+
+| Property | Value |
+| :--- | :--- |
+| CPU target | `x86-64-v3` |
+| Platform | Windows x64 |
+| Build profile | AMD optimized |
+| CPU requirement | x86-64-v3 compatible |
 
 Universal does not imply support for every x64 processor or graphics card.
 
 ## Hardware compatibility
 
-| Hardware | Edition | Status |
+| Hardware | Recommended edition | Validation |
 | :--- | :--- | :--- |
-| Ryzen 7 9700X + RX 9070 XT | Zen 5 | Validated |
-| Ryzen 7 5800X + RX 6800 XT | Universal | Validated |
+| Ryzen 7 9700X + RX 9070 XT | Zen 5 | 2.6.2 development build tested |
+| Ryzen 7 5800X + RX 6800 XT | Universal | Previously validated on 2.6.1 |
 | AMD RDNA 3 | Universal | Pending validation |
 | NVIDIA GeForce | Universal | Experimental |
 | Intel Arc | Universal | Experimental |
@@ -92,8 +135,8 @@ Performance results may vary between hardware configurations.
 
 ## Requirements
 
-- Compatible Windows x64 installation.
-- Compatible x64 processor.
+- Windows x64.
+- Compatible x64 processor for the selected edition.
 - PowerShell 7 x64.
 - Compatible graphics hardware and drivers.
 - Original, legally obtained game files.
@@ -101,17 +144,60 @@ Performance results may vary between hardware configurations.
 ## Installation
 
 1. Download the appropriate edition from the official Releases section.
-2. Extract the complete ZIP archive.
-3. Install any required dependencies.
-4. Configure the location of your game files if requested.
-5. Execute `JUGAR.cmd`.
+2. Verify the SHA256 checksum.
+3. Extract the complete ZIP archive into a new directory.
+4. Execute `JUGAR.cmd`.
+5. Select your authorized local game installation when prompted.
 6. Configure graphics settings according to your hardware.
 
 Do not mix executables or libraries from different releases.
 
+## User data
+
+Existing save data is preserved under:
+
+```text
+%LOCALAPPDATA%\Goldkuste\2.6.0\data
+```
+
+Version-specific runtime data:
+
+```text
+%LOCALAPPDATA%\Goldkuste\2.6.2\
+```
+
+This directory contains the version-specific cache, runtime logs and diagnostic results.
+
+Initial shader and pipeline preparation may temporarily affect performance.
+
+## Performance diagnostics
+
+Start Goldküste from PowerShell with diagnostics enabled:
+
+```powershell
+.\JUGAR.cmd -Diagnostics
+```
+
+Press F11 during gameplay to start a 60-second performance measurement.
+
+Results are stored under:
+
+```text
+%LOCALAPPDATA%\Goldkuste\2.6.2\resultados
+```
+
+The diagnostic report includes engine frame rate, DXGI output rate, frame-time percentiles, presentation errors and pipeline activity.
+
+Generated frames and engine-rendered frames are reported separately.
+
 ## Downloads
 
 [Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases)
+
+### Goldküste 2.6.2 Stable
+
+- `Goldkuste-2.6.2-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.2-Stable-Windows-Universal.zip`
 
 ### Goldküste 2.6.1 Stable
 
@@ -127,27 +213,19 @@ SHA256 checksum files are provided alongside the packages.
 
 ## Integrity verification
 
-Use PowerShell to verify the integrity of your downloaded package:
+Use PowerShell to verify the integrity of the downloaded archive.
 
 ```powershell
-Get-FileHash ".\Goldkuste-2.6.1-Stable-Windows-Zen5.zip" -Algorithm SHA256
+Get-FileHash ".\Goldkuste-2.6.2-Stable-Windows-Zen5.zip" -Algorithm SHA256
 ```
 
-Compare the resulting hash against the corresponding `.sha256` file provided with the official release.
+Alternatively, for the Universal Edition:
 
-Both Goldküste 2.6.1 Stable packages passed SHA256 verification.
+```powershell
+Get-FileHash ".\Goldkuste-2.6.2-Stable-Windows-Universal.zip" -Algorithm SHA256
+```
 
-## Development lifecycle
-
-| Milestone | Focus | Status |
-| :--- | :--- | :--- |
-| Alpha 1 | Worker Scheduling | Completed |
-| Alpha 2 | CPU & Command Translation | Completed |
-| Alpha 3 | DirectStorage & Prefetch | Completed |
-| Alpha 4 | Adaptive Hardware & FSR | Completed |
-| Beta 1 | Rendering Stability | Completed |
-| Beta 2 | Memory & Frame-Time Optimization | Completed |
-| Stable | Release Validation | Completed |
+Compare the resulting hash against the corresponding official `.sha256` file.
 
 ## Reporting issues
 
@@ -159,7 +237,21 @@ Please include the following information when reporting an issue:
 - Operating system.
 - Resolution and graphics settings.
 - FSR and Frame Generation configuration.
-- Relevant logs and reproduction steps.
+- Relevant runtime logs.
+- Reproduction steps.
+- F11 diagnostic reports when applicable.
+
+Review diagnostic files for personal information before sharing them.
+
+## Community
+
+Join the official Goldküste Discord community for development updates, troubleshooting and feedback.
+
+[Join Goldküste Discord](https://discord.gg/HVtNzWqhGq)
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ## Official distribution
 
@@ -167,9 +259,7 @@ Only download Goldküste from official distribution channels.
 
 Unofficial packages and modified executables may contain unauthorized modifications or malicious software.
 
-Official repository:
-
-https://git.gtahub.st/Wutal/goldkuste
+[Official repository](https://git.gtahub.st/Wutal/goldkuste)
 
 ## Credits & Attribution
 
