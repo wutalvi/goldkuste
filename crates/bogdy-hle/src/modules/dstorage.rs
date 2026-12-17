@@ -1005,11 +1005,11 @@ impl Lanes {
 
     /// Moves a queue's enqueued commands to the workers (on the title's
     /// Submit, or because the queue fills).
-    fn submit(&mut self, id: u64) {
+    fn submit(&mut self, id: u64) -> bool {
         let Some((class, has_reads)) = self.lanes.get(&id)
             .map(|l| (l.class, !l.reads.is_empty()))
         else {
-            return;
+            return false;
         };
         // Goldkuste A3-01: an active lane proves its class already has work.
         // Skip the global lane scan for successive submissions.
@@ -1022,11 +1022,12 @@ impl Lanes {
             self.clock[class] = self.clock[class].max(self.now);
         }
         let Some(lane) = self.lanes.get_mut(&id) else {
-            return;
+            return false;
         };
         if lane.reads.is_empty() {
             lane.clock = lane.clock.max(self.lane_now[class]);
         }
+        let reads_before = lane.reads.len();
         let now = Stamp::now();
         // Reuse the lane's allocation across batches (upstream #1984).
         for command in lane.unsubmitted.drain(..) {
@@ -1040,8 +1041,10 @@ impl Lanes {
                 }
             }
         }
+        let added_reads = lane.reads.len() > reads_before;
         lane.flush();
         stats::depth(self.lanes.values().map(|l| l.reads.len()).sum());
+        added_reads
     }
 }
 
@@ -1388,8 +1391,9 @@ fn queue(this: QueueRef, command: Command) {
         // Full with commands the title has not submitted: nothing would
         // ever make room. They go now.
         if !lane.unsubmitted.is_empty() {
-            lanes.submit(id);
-            scheduler.work.notify_all();
+            if lanes.submit(id) {
+                scheduler.work.notify_all();
+            }
             continue;
         }
         lanes.finished_waiters += 1;
@@ -1417,12 +1421,12 @@ extern "system" fn submit(this: QueueRef) {
     let mut lanes = scheduler.lock();
     let pending = lanes.lanes.get(&id).map_or(0, |l| l.unsubmitted.len());
     tracing::trace!(commands = pending, "dstorage: submit");
-    lanes.submit(id);
+    let added_reads = lanes.submit(id);
     // Workers recheck the lane predicate under this lock. Release it first
     // so a woken worker can start a read without contending with Submit.
     drop(lanes);
-    // Goldkuste B2-07A: an empty submission adds no work.
-    if pending != 0 {
+    // Goldkuste B2-07B: only newly submitted reads need workers.
+    if added_reads {
         scheduler.work.notify_all();
     }
 }
@@ -2535,13 +2539,13 @@ mod queue_tests {
         let observer = status();
         add_ref_instance(array);
         lanes.lanes.get_mut(&HIGH_A).unwrap().unsubmitted.push(Command::Status(status()));
-        lanes.submit(HIGH_A);
+        assert!(!lanes.submit(HIGH_A));
         let lane = lanes.lanes.get_mut(&HIGH_B).unwrap();
         for _ in 0..MAX_HOL_BYPASS + 2 {
             let request = Request { destination_size: 60 << 20, ..test_req(4 << 20, ZLIB) };
             lane.unsubmitted.push(Command::Read(QueuedRequest::new(request), None));
         }
-        lanes.submit(HIGH_B);
+        assert!(lanes.submit(HIGH_B));
 
         let mut normal = lanes.start().expect("normal wins the initial class tie");
         assert_eq!(normal.lane, NORMAL);
