@@ -94,7 +94,7 @@ function Read-PresenceJson($Frame) {
 function New-PresenceActivity([bool]$Artwork, [bool]$Button = $true) {
     $activity = [ordered]@{
         type=0
-        details='2.6.1 Alpha 3'
+        details='2.6.1 Alpha 4'
         state='Developed by WUTAL'
         timestamps=@{start=$script:started}
         instance=$false
