@@ -1,0 +1,14 @@
+.hardware-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hardware-card {
+    min-width: 0;
+}
+
+.hardware-card strong,
+.hardware-card small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

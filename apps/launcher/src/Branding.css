@@ -1,0 +1,32 @@
+.brand-logo {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    flex-shrink: 0;
+    user-select: none;
+    pointer-events: none;
+}
+
+.hero-wordmark {
+    display: block;
+    width: min(390px, 85%);
+    height: 105px;
+    object-fit: contain;
+    object-position: left center;
+    margin-top: 12px;
+    user-select: none;
+    pointer-events: none;
+}
+
+.hero-content {
+    position: relative;
+    z-index: 1;
+}
+
+.hero {
+    min-height: 290px;
+}
+
+.hero-actions {
+    margin-top: 18px;
+}

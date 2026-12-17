@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "launcher",
-  "version": "0.1.0",
-  "identifier": "com.danic.launcher",
+  "productName": "Goldkuste Launcher",
+  "version": "1.0.0-alpha.1",
+  "identifier": "com.goldkuste.launcher",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,9 +12,15 @@
   "app": {
     "windows": [
       {
-        "title": "launcher",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "Goldküste Launcher",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 900,
+        "minHeight": 620,
+        "decorations": false,
+        "resizable": true,
+        "center": true
       }
     ],
     "security": {
