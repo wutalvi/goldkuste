@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$GameDirectory,
-    [switch]$Diagnostics
+    [switch]$Diagnostics,
+    [switch]$AdaptiveWorkers
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,8 +70,19 @@ if ($Diagnostics) {
 }
 
 # AMD Zen 5 / RDNA 4.
-$env:BOGDY_THIN_THREADS = '14'
-$env:BOGDY_DSTORAGE_WORKERS = '12'
+if ($AdaptiveWorkers) {
+    Remove-Item Env:BOGDY_THIN_THREADS -ErrorAction SilentlyContinue
+    Remove-Item Env:BOGDY_DSTORAGE_WORKERS -ErrorAction SilentlyContinue
+
+    $env:BOGDY_DSTORAGE_ADAPTIVE = '1'
+
+    Write-Host 'Worker profile: Adaptive' -ForegroundColor Cyan
+} else {
+    $env:BOGDY_THIN_THREADS = '14'
+    $env:BOGDY_DSTORAGE_WORKERS = '12'
+
+    Write-Host 'Worker profile: Fixed' -ForegroundColor Cyan
+}
 $env:BOGDY_ASYNC_COMPUTE = '1'
 $env:BOGDY_SUBMIT_AHEAD = '1'
 $env:BOGDY_DSTORAGE_YIELD_MS = '4'
