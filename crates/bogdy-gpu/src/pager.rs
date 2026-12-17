@@ -637,8 +637,8 @@ impl State {
     /// The arena page of `address`, if it lies in the arena.
     fn page_of(&self, address: usize) -> Option<u32> {
         let off = address.checked_sub(self.base)?;
-        let page = (off / PAGE) as u32;
-        (page < self.pages).then_some(page)
+        let page = off / PAGE;
+        (page < self.pages as usize).then(|| page as u32)
     }
 
     /// Whether a storage read still writes the block of 2^`order` pages at
@@ -842,7 +842,22 @@ impl State {
     /// if that fits within the budget.
     fn slots(&mut self, t: &Locked, n: u32, gpu: bool) -> Option<usize> {
         if n <= 15 {
-            if let Some((page, slot)) = self.reusable_slot(n, gpu, Self::written_range) {
+            let checked = |at, len| {
+                let pending = Self::written_range(at, len);
+                if pending {
+                    static BLOCKED: AtomicU64 = AtomicU64::new(0);
+                    let count = BLOCKED.fetch_add(1, Relaxed) + 1;
+                    if count.is_power_of_two() {
+                        tracing::warn!(
+                            count,
+                            bytes = len,
+                            "Goldkuste: prevented small slot reuse during pending storage write"
+                        );
+                    }
+                }
+                pending
+            };
+            if let Some((page, slot)) = self.reusable_slot(n, gpu, checked) {
                 let mut s = self.small[&page];
                 s.used |= (((1u32 << n) - 1) as u16) << slot;
                 self.set_small(page, s);
@@ -1348,7 +1363,7 @@ unsafe fn alloc_map_locked_inner(t: &Locked, st: &mut State, map: *mut u8) -> Re
 /// The slots of a small chunk of `size` bytes; a chunk of no bytes takes
 /// one, so that its address is its own.
 fn slots_for(size: u64) -> u32 {
-    (size.wrapping_add(4095) >> 12).clamp(1, 16) as u32
+    size.div_ceil(4096).clamp(1, 16) as u32
 }
 
 /// In place of `xmem_pager_free_resource_map(cmds, map)`: the map's chunks
@@ -1854,6 +1869,29 @@ mod tests {
                 assert_eq!(t.budget(), native);
             });
         }
+    }
+
+    #[test]
+    fn slot_rounding_handles_extreme_sizes() {
+        assert_eq!(slots_for(0), 1);
+        assert_eq!(slots_for(4096), 1);
+        assert_eq!(slots_for(4097), 2);
+        assert_eq!(slots_for(u64::MAX), 16);
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn page_lookup_rejects_truncated_indices() {
+        let base = 0x100000usize;
+        let st = State::new(base, 4);
+
+        assert_eq!(st.page_of(base), Some(0));
+        assert_eq!(st.page_of(base + 3 * PAGE), Some(3));
+        assert_eq!(st.page_of(base + 4 * PAGE), None);
+        assert_eq!(
+            st.page_of(base + (u32::MAX as usize + 1) * PAGE),
+            None
+        );
     }
 
     #[test]
