@@ -2273,16 +2273,35 @@ impl Store {
     /// was read again while another was on its way: shown, not indexed). A
     /// kept one of the name is dropped for it.
     fn enter(&mut self, name: Name, key: [u32; 14], hosted: &Arc<Hosted>, hashes: Option<Arc<Hashes>>) -> bool {
-        if let Some(s) = self.by_name.get(&name) {
-            if s.users > 0 {
-                add(NOT_INDEXED, 1);
-                return false;
+        // Goldkuste B2-02: reuse the hash table lookup for insertion.
+        use std::collections::hash_map::Entry;
+
+        let make = || Stored {
+            hosted: hosted.clone(),
+            key,
+            users: 1,
+            since: 0,
+            bytes: 0,
+            kept_frame: 0,
+            hashes,
+        };
+
+        match self.by_name.entry(name) {
+            Entry::Occupied(mut entry) => {
+                let s = entry.get();
+                if s.users > 0 {
+                    add(NOT_INDEXED, 1);
+                    return false;
+                }
+                self.kept.remove(&s.since);
+                self.kept_bytes = self.kept_bytes.saturating_sub(s.bytes);
+                add(SUPERSEDED, 1);
+                entry.insert(make());
             }
-            self.kept.remove(&s.since);
-            self.kept_bytes = self.kept_bytes.saturating_sub(s.bytes);
-            add(SUPERSEDED, 1);
+            Entry::Vacant(entry) => {
+                entry.insert(make());
+            }
         }
-        self.by_name.insert(name, Stored { hosted: hosted.clone(), key, users: 1, since: 0, bytes: 0, kept_frame: 0, hashes });
         true
     }
 
@@ -2372,12 +2391,13 @@ impl Store {
             self.guard(f.used, f.budget);
         }
         self.trim_to_limit(frame);
-        let going: u64 = self.going.iter().map(|g| g.2).sum();
+        // Goldkuste B2-02: count pending releases only when room is needed.
         let asked = f.used.saturating_add(f.reserve()).saturating_sub(f.target());
         if asked == 0 {
             return;
         }
         let Some([heaps, taken]) = crate::texheap::bytes() else { return };
+        let going: u64 = self.going.iter().map(|g| g.2).sum();
         let mut free = heaps.saturating_sub(taken) + going;
         while free < asked {
             let Some(bytes) = self.drop_unheld(frame) else { break };
