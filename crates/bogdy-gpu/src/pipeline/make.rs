@@ -3028,7 +3028,7 @@ impl Queue {
         while lane.front().is_some_and(|p| p.queue_state.load(Ordering::Relaxed) != QUEUED) {
             lane.pop_front();
         }
-        let at = if compiling.is_empty() {
+        let at = if lane.len() <= 1 || compiling.is_empty() {
             0
         } else {
             lane.iter()
