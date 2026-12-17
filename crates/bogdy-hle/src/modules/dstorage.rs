@@ -234,7 +234,7 @@ extern "system" fn create_queue(
 
 /// VIctory Bogdy V2.2 `BOGDY_DSTORAGE_ADAPTIVE=1` (A/B, default off): a
 /// staging floor by RAM ([`staging_floor`]) so area-load decode bursts are
-/// not throttled to the console's 32 MiB, and default workers capped at 8.
+/// not throttled to the console's 32 MiB, and default workers capped by physical cores, up to 8.
 fn adaptive() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
@@ -543,6 +543,11 @@ fn dstorage_workers_for(ram_gib: Option<u64>, parallelism: usize) -> usize {
     parallelism.max(1).min(memory_cap(ram_gib))
 }
 
+/// Goldkuste A4-01: bound adaptive workers by physical CPU cores.
+fn adaptive_workers_for(base: usize, physical: usize) -> usize {
+    base.min(physical.clamp(1, 8))
+}
+
 // On smaller CPUs a burst of ordinary reads can occupy every logical
 // processor alongside title recording and list translation. Leave dedicated E-core
 // placement and explicit worker overrides alone. Two workers on a 6C/12T
@@ -619,8 +624,15 @@ fn scheduler() -> Option<&'static Scheduler> {
             Some(n) => (n.clamp(1, 64), 0),
             None => {
                 let base = dstorage_workers_for(total_ram_gib(), parallelism);
-                // `BOGDY_DSTORAGE_ADAPTIVE`: at most 8 default workers.
-                let base = if adaptive() { base.min(8) } else { base };
+                // `BOGDY_DSTORAGE_ADAPTIVE`: physical cores, up to 8 default workers.
+                let base = if adaptive() {
+                    adaptive_workers_for(
+                        base,
+                        bogdy_gpu::threadcap::physical_cores(),
+                    )
+                } else {
+                    base
+                };
                 // VIctory Bogdy V2.3: an AMD card keeps V2.1's pool. The
                 // two-worker cap left textures and world pieces to
                 // arrive late on 6C/12T processors.
@@ -1953,6 +1965,20 @@ mod queue_tests {
         assert_eq!(full, [0xA5; 4]);
         zero_rest(&mut full, 9);
         assert_eq!(full, [0xA5; 4]);
+    }
+
+    #[test]
+    fn adaptive_workers_respect_physical_cores_and_memory_limits() {
+        assert_eq!(adaptive_workers_for(8, 4), 4);
+        assert_eq!(adaptive_workers_for(12, 6), 6);
+        assert_eq!(adaptive_workers_for(12, 8), 8);
+        assert_eq!(adaptive_workers_for(16, 12), 8);
+        assert_eq!(adaptive_workers_for(24, 16), 8);
+
+        // A memory or logical-processor limit must never be increased.
+        assert_eq!(adaptive_workers_for(4, 8), 4);
+        assert_eq!(adaptive_workers_for(2, 8), 2);
+        assert_eq!(adaptive_workers_for(1, 1), 1);
     }
 
     #[test]
