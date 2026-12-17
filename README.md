@@ -2,7 +2,7 @@
 
 **Performance-oriented console-to-PC compatibility project.**
 
-![Version](https://img.shields.io/badge/version-2.6.2-blue)
+![Version](https://img.shields.io/badge/version-2.6.3-blue)
 ![Channel](https://img.shields.io/badge/channel-stable-success)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
@@ -27,43 +27,57 @@ Goldküste is not an original game engine.
 
 | Property | Details |
 | :--- | :--- |
-| Version | 2.6.2 Stable |
+| Version | 2.6.3 Stable |
 | Channel | Stable |
 | Platform | Windows x64 |
 | Editions | Zen 5 / Universal |
-| Engine build commit | `943f0b42` |
+| Engine build commit | `ff935814` |
 | Build profile | AMD optimized |
 | Package integrity | SHA256 |
 | Development | WUTAL |
 
-## What's new in 2.6.2
+## What's new in 2.6.3
 
-### Memory Management
+Goldküste 2.6.3 focuses on reducing CPU-side processing overhead and improving frame-time consistency without reducing graphics quality.
 
-- Prevents premature reuse of small memory slots while storage writes are still pending.
-- Improves address validation before narrowing page indices.
-- Prevents integer overflow during memory slot rounding.
-- Adds regression tests for overlapping storage operations and extreme allocation sizes.
+### CPU Scheduling and Command Translation
 
-### GPU Command Processing
+- Optimized the promotion of individual pending recordings and avoided unnecessary priority scans.
+- Reduced redundant work when translation queues are empty.
+- Moved thread-local command buffer cache bookkeeping into inline storage.
 
-- Reuses temporary queue snapshots across processing passes.
-- Reduces dynamic memory allocations for small waiting queues.
-- Preserves command ordering and existing synchronization behavior.
+### GPU Processing and Frame Generation
 
-### Stability and Diagnostics
+- Removed an unnecessary outer allocation for single deferred submissions.
+- Reduced pending frame input processing overhead through unordered removal and in-place updates.
+- Preserved submission ordering, temporal reset propagation and existing GPU synchronization.
 
-- Generates individually named crash minidumps.
-- Prevents existing crash dumps from being overwritten.
-- Adds diagnostics for blocked memory slot reuse.
-- Preserves existing minidump privacy filtering and size limits.
+### Memory, Storage and Shader Cache
 
-### Runtime and Integration
+- Reduced temporary allocation overhead in texture liveness tracking and storage prefetch planning.
+- Streamlined disk pipeline cache indexing.
+- Retained the memory slot protections and crash diagnostics introduced in 2.6.2.
 
-- Updated Discord Rich Presence.
-- Updated official Discord invitation.
-- Dedicated 2.6.2 cache and diagnostic directories.
-- Preserved existing save data location.
+### Save Data and Runtime
+
+- Dedicated save, settings, cache and diagnostic directories for 2.6.3.
+- Automatic first-launch migration of legacy saves and settings, without replacing existing destination data.
+- Updated launcher, F10 menu, F11 diagnostics and Discord Rich Presence.
+
+## Performance
+
+Preliminary 1080p output measurements with Frame Generation x2 on a Ryzen 7 9700X and RX 9070 XT:
+
+| Metric | 2.6.2 (mean of three runs) | 2.6.3 (one run) |
+| :--- | ---: | ---: |
+| Engine FPS | 62.76 | 62.42 |
+| DXGI output FPS | 125.53 | 124.85 |
+| Output 1% low | 77.54 | 84.99 |
+| Output 0.1% low | 71.25 | 76.67 |
+
+The development measurements suggest improved low-percentile output rates with similar average throughput. Each run lasted 60 seconds; scene variation and the limited sample size prevent a definitive performance comparison. DXGI output rates include generated frames and do not measure display refresh directly.
+
+Both release editions were compiled from `ff935814`. Extended gameplay stability, final release gameplay and broader hardware validation remain pending.
 
 ## Technical features
 
@@ -122,7 +136,7 @@ Universal does not imply support for every x64 processor or graphics card.
 
 | Hardware | Recommended edition | Validation |
 | :--- | :--- | :--- |
-| Ryzen 7 9700X + RX 9070 XT | Zen 5 | 2.6.2 development build tested |
+| Ryzen 7 9700X + RX 9070 XT | Zen 5 | 2.6.3 development build tested; final build pending gameplay validation |
 | Ryzen 7 5800X + RX 6800 XT | Universal | Previously validated on 2.6.1 |
 | AMD RDNA 3 | Universal | Pending validation |
 | NVIDIA GeForce | Universal | Experimental |
@@ -154,16 +168,26 @@ Do not mix executables or libraries from different releases.
 
 ## User data
 
-Existing save data is preserved under:
+Starting with 2.6.3, saves and persistent settings are stored under:
+
+```text
+%LOCALAPPDATA%\Goldkuste\2.6.3\data
+```
+
+On first launch, if the new data directory does not exist, the launcher copies existing data from:
 
 ```text
 %LOCALAPPDATA%\Goldkuste\2.6.0\data
 ```
 
+The original data remains intact. Existing 2.6.3 data is not overwritten. Progress made in 2.6.3 is not synchronized back to older versions. Close older versions before migrating and keep a backup of important saves.
+
+Migration behavior was tested with isolated sample files; loading real migrated saves in gameplay remains to be validated.
+
 Version-specific runtime data:
 
 ```text
-%LOCALAPPDATA%\Goldkuste\2.6.2\
+%LOCALAPPDATA%\Goldkuste\2.6.3\
 ```
 
 This directory contains the version-specific cache, runtime logs and diagnostic results.
@@ -175,7 +199,7 @@ Initial shader and pipeline preparation may temporarily affect performance.
 Start Goldküste from PowerShell with diagnostics enabled:
 
 ```powershell
-.\JUGAR.cmd -Diagnostics
+pwsh.exe -NoProfile -File ".\scripts\Start-Goldkuste.ps1" -Diagnostics
 ```
 
 Press F11 during gameplay to start a 60-second performance measurement.
@@ -183,7 +207,7 @@ Press F11 during gameplay to start a 60-second performance measurement.
 Results are stored under:
 
 ```text
-%LOCALAPPDATA%\Goldkuste\2.6.2\resultados
+%LOCALAPPDATA%\Goldkuste\2.6.3\resultados
 ```
 
 The diagnostic report includes engine frame rate, DXGI output rate, frame-time percentiles, presentation errors and pipeline activity.
@@ -193,6 +217,11 @@ Generated frames and engine-rendered frames are reported separately.
 ## Downloads
 
 [Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases)
+
+### Goldküste 2.6.3 Stable
+
+- `Goldkuste-2.6.3-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.3-Stable-Windows-Universal.zip`
 
 ### Goldküste 2.6.2 Stable
 
@@ -216,13 +245,13 @@ SHA256 checksum files are provided alongside the packages.
 Use PowerShell to verify the integrity of the downloaded archive.
 
 ```powershell
-Get-FileHash ".\Goldkuste-2.6.2-Stable-Windows-Zen5.zip" -Algorithm SHA256
+Get-FileHash ".\Goldkuste-2.6.3-Stable-Windows-Zen5.zip" -Algorithm SHA256
 ```
 
 Alternatively, for the Universal Edition:
 
 ```powershell
-Get-FileHash ".\Goldkuste-2.6.2-Stable-Windows-Universal.zip" -Algorithm SHA256
+Get-FileHash ".\Goldkuste-2.6.3-Stable-Windows-Universal.zip" -Algorithm SHA256
 ```
 
 Compare the resulting hash against the corresponding official `.sha256` file.

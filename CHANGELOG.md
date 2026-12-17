@@ -1,5 +1,46 @@
 # Changelog
 
+## [2.6.3] - 2026-12-17
+
+### Performance
+
+- Optimized single pending recording promotion.
+- Added fast paths for small priority queues and empty ready queues.
+- Inlined thread-local command buffer cache storage.
+- Replaced the single-entry deferred submission container with an optional value.
+- Reduced temporary allocations during pipeline cache indexing, prefetch planning and texture liveness tracking.
+
+### Graphics and Frame Generation
+
+- Replaced ordered pending input removal with unordered removal while preserving submission order.
+- Updated existing pending frame inputs in place.
+- Preserved temporal reset propagation and unique pending recording entries.
+- Added regression coverage for pending input updates and submission ordering.
+
+### Save Data and Runtime
+
+- Moved saves and persistent settings to `%LOCALAPPDATA%\Goldkuste\2.6.3\data`.
+- Added first-launch migration from `%LOCALAPPDATA%\Goldkuste\2.6.0\data` when the destination does not exist.
+- Preserved original data and existing destination progress.
+- Introduced dedicated 2.6.3 runtime cache and diagnostic directories.
+- Updated launcher, F10 menu, F11 diagnostics and Discord Rich Presence.
+
+### Validation
+
+- Added regression tests for single recording promotion and pipeline index scanning.
+- Validated save migration with isolated sample data.
+- Preserved existing Submit Ahead notification behavior and memory slot protections.
+- Extended gameplay and cross-hardware validation remain pending.
+
+### Distribution
+
+- Windows x64 Zen 5 edition (`znver5`).
+- Windows x64 Universal edition (`x86-64-v3`).
+- Engine build commit: `ff935814`.
+- SHA256 integrity manifests.
+
+---
+
 ## [2.6.2] - 2026-12-17
 
 ### Memory Management
