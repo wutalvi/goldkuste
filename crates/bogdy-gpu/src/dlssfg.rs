@@ -1798,12 +1798,19 @@ pub(crate) fn present(
         give_up(generator, format_args!("no textures for the generated frames"));
         return aside(p, failed);
     };
-    let fresh_proxy = amd_path && !p.feature.as_ref().is_some_and(|f| f.made_for == wanted);
-    if fresh_proxy {
+    // Goldkuste A4-04: both presentation paths must reset when the
+    // frame generation context changes.
+    let fresh_context = !p.feature.as_ref().is_some_and(|f| f.made_for == wanted);
+    if amd_path && fresh_context {
         // The context before is configured off the swap chain first.
         p.pause_fsr_proxy();
     }
-    let reset = p.anew || inputs.reset || p.earlier.is_none() || fresh_proxy;
+    let reset = fsr_history_reset(
+        p.anew,
+        inputs.reset,
+        p.earlier.is_some(),
+        fresh_context,
+    );
     let mut feature = p.feature.clone().filter(|f| f.made_for == wanted);
     let mut made = None;
     // Why the generation failed, if it did.
@@ -2018,6 +2025,16 @@ static SL_SIDE: Mutex<Option<Presenting>> = Mutex::new(None);
 // The presentation thread keeps the last eight valid Streamline counts, one
 // per byte. F10 can read a single snapshot without another SDK call or lock.
 static SL_PRESENTS: AtomicU64 = AtomicU64::new(0);
+
+/// A newly created FSR FG context cannot reuse another context's history.
+fn fsr_history_reset(
+    anew: bool,
+    input_reset: bool,
+    has_previous: bool,
+    fresh_context: bool,
+) -> bool {
+    anew || input_reset || !has_previous || fresh_context
+}
 
 // Streamline reports the preceding present. Clear the old history on a
 // reset and discard the reset present itself when its count arrives.
@@ -3137,6 +3154,25 @@ mod tests {
             seen = recent_presents(seen, true, Some((0, 2, 1)));
         }
         assert!(dlss_status(1, 3, Some(seen)).ends_with("2.0x."));
+    }
+
+    #[test]
+    fn fsr_frame_history_resets_when_the_context_changes() {
+        use super::fsr_history_reset;
+
+        // A continuous frame keeps its history.
+        assert!(!fsr_history_reset(false, false, true, false));
+
+        // A fresh context requires reset even with a valid previous frame.
+        assert!(fsr_history_reset(false, false, true, true));
+
+        // Existing recovery paths remain intact.
+        assert!(fsr_history_reset(true, false, true, false));
+        assert!(fsr_history_reset(false, true, true, false));
+        assert!(fsr_history_reset(false, false, false, false));
+
+        // The next continuous frame resumes ordinary history.
+        assert!(!fsr_history_reset(false, false, true, false));
     }
 
     #[test]
