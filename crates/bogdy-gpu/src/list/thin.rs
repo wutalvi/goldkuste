@@ -282,12 +282,31 @@ impl Front {
         self.words.push(0);
         self.words.extend_from_slice(args);
         for blob in blobs {
+            // Goldkuste A2-05: avoid zeroing bytes overwritten by the copy.
+            if blob.is_empty() {
+                continue;
+            }
+
             let from = self.words.len();
-            self.words.resize(from + blob.len().div_ceil(8), 0);
-            // SAFETY: the words just made hold the bytes; plain data.
+            let count = blob.len().div_ceil(8);
+            let padding = (8 - blob.len() % 8) % 8;
+
+            self.words.reserve(count);
+
+            // SAFETY: capacity is reserved and every appended byte is
+            // initialized before the vector length is increased.
             unsafe {
-                std::ptr::copy_nonoverlapping(blob.as_ptr(), self.words.as_mut_ptr().add(from).cast(), blob.len())
-            };
+                let dst = self.words.as_mut_ptr().add(from).cast::<u8>();
+                std::ptr::copy_nonoverlapping(
+                    blob.as_ptr(), dst, blob.len()
+                );
+                if padding != 0 {
+                    std::ptr::write_bytes(
+                        dst.add(blob.len()), 0, padding
+                    );
+                }
+                self.words.set_len(from + count);
+            }
         }
         let len = (self.words.len() - at - 1) as u64;
         self.words[at] = op | len << 16;
@@ -3323,6 +3342,55 @@ mod table_tests {
 #[cfg(test)]
 mod chunk_tests {
     use super::*;
+
+    #[test]
+    fn command_blobs_preserve_bytes_and_zero_padding() {
+        for reuse in [false, true] {
+            for len in 0..=40usize {
+                let mut front = Front::default();
+                front.begin(0, std::ptr::null());
+
+                if reuse {
+                    front.words = vec![u64::MAX; 64];
+                    front.words.clear();
+                    front.put(RESET, &[0]);
+                } else {
+                    front.words.shrink_to_fit();
+                }
+
+                let a: Vec<u8> = (0..len)
+                    .map(|i| (i * 13 + 7) as u8)
+                    .collect();
+
+                let b = [0xA5u8; 17];
+                let blobs: [&[u8]; 3] = [&a, &[], &b];
+                let args = [7u64, 11];
+
+                let mut expected = front.words.clone();
+                let header = expected.len();
+                expected.push(0);
+                expected.extend_from_slice(&args);
+
+                for blob in blobs {
+                    for bytes in blob.chunks(8) {
+                        let mut word = [0u8; 8];
+                        word[..bytes.len()].copy_from_slice(bytes);
+                        expected.push(u64::from_ne_bytes(word));
+                    }
+                }
+
+                expected[header] =
+                    VIEWPORTS | ((expected.len() - header - 1) as u64) << 16;
+
+                front.put_with(VIEWPORTS, &args, &blobs);
+
+                assert_eq!(
+                    front.words, expected,
+                    "length={len}, reused={reuse}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn appending_during_translation_preserves_order_and_word_addresses() {
