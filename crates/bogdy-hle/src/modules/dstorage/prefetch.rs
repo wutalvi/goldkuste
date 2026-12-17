@@ -58,25 +58,31 @@ pub(super) struct RangeSet(BTreeMap<u64, u64>);
 
 impl RangeSet {
     /// The parts of `[start, end)` not in the set.
-    fn gaps(&self, start: u64, end: u64) -> Vec<(u64, u64)> {
+    fn for_each_gap(&self, start: u64, end: u64, mut gap: impl FnMut(u64, u64)) {
         let mut at = start;
         if let Some((_, &e)) = self.0.range(..=start).next_back() {
             at = at.max(e);
         }
-        let mut out = Vec::new();
+        if at >= end {
+            return;
+        }
+
+        // Goldkuste A3-03: emit uncovered ranges without a temporary vector.
         for (&s, &e) in self.0.range(start..) {
             if s >= end {
                 break;
             }
             if s > at {
-                out.push((at, s));
+                gap(at, s);
             }
             at = at.max(e);
+            if at >= end {
+                return;
+            }
         }
         if at < end {
-            out.push((at, end));
+            gap(at, end);
         }
-        out
     }
 
     fn insert(&mut self, mut start: u64, mut end: u64) {
@@ -86,6 +92,10 @@ impl RangeSet {
         if let Some((&s, &e)) = self.0.range(..=start).next_back()
             && e >= start
         {
+            // A fully covered range needs no tree update.
+            if e >= end {
+                return;
+            }
             start = s;
             end = end.max(e);
             self.0.remove(&s);
@@ -112,14 +122,13 @@ pub(super) fn merge(events: &[Range]) -> Vec<Range> {
     let mut out: Vec<Range> = Vec::new();
     for ev in events.iter().filter(|e| e.len > 0) {
         let set = sets.entry(ev.file).or_default();
-        let gaps = set.gaps(ev.offset, ev.end());
-        set.insert(ev.offset, ev.end());
-        for (s, e) in gaps {
+        set.for_each_gap(ev.offset, ev.end(), |s, e| {
             match out.last_mut() {
                 Some(last) if last.file == ev.file && last.end() == s => last.len += e - s,
                 _ => out.push(Range { file: ev.file, offset: s, len: e - s, t: ev.t }),
             }
-        }
+        });
+        set.insert(ev.offset, ev.end());
     }
     out
 }
@@ -578,6 +587,31 @@ mod tests {
         // 100..150 + 150..200 join; 120..220 adds only 200..220 (contiguous
         // with the first but file 1 came between, so a new range); 500 apart.
         assert_eq!(merge(&ev), vec![r(0, 100, 100), r(1, 0, 10), r(0, 200, 20), r(0, 500, 10)]);
+    }
+
+    #[test]
+    fn merge_emits_multiple_gaps_in_order_without_repeating_covered_bytes() {
+        let events = [
+            Range { file: 0, offset: 10, len: 10, t: 1 },
+            Range { file: 0, offset: 30, len: 10, t: 2 },
+            Range { file: 0, offset: 50, len: 10, t: 3 },
+            Range { file: 0, offset: 0, len: 70, t: 4 },
+            Range { file: 0, offset: 12, len: 3, t: 5 },
+        ];
+
+        let merged = merge(&events);
+
+        assert_eq!(merged, [
+            events[0],
+            events[1],
+            events[2],
+            Range { file: 0, offset: 0, len: 10, t: 4 },
+            Range { file: 0, offset: 20, len: 10, t: 4 },
+            Range { file: 0, offset: 40, len: 10, t: 4 },
+            Range { file: 0, offset: 60, len: 10, t: 4 },
+        ]);
+
+        assert_eq!(merged.iter().map(|r| r.len).sum::<u64>(), 70);
     }
 
     #[test]
