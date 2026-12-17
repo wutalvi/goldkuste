@@ -86,9 +86,37 @@ struct Line {
     queue: VecDeque<(Work, Instant)>,
     pushed: u64,
     done: u64,
+    /// Threads waiting on RAN, protected by the queue mutex.
+    ran_waiters: usize,
 }
 
-static LINE: Mutex<Line> = Mutex::new(Line { queue: VecDeque::new(), pushed: 0, done: 0 });
+impl Line {
+    const fn new() -> Self {
+        Self {
+            queue: VecDeque::new(),
+            pushed: 0,
+            done: 0,
+            ran_waiters: 0,
+        }
+    }
+
+    fn complete_one(&mut self) -> bool {
+        self.done += 1;
+        self.ran_waiters != 0
+    }
+}
+
+static LINE: Mutex<Line> = Mutex::new(Line::new());
+
+/// Goldkuste B2-04: track every completion waiter under the queue lock.
+fn wait_ran(
+    mut line: std::sync::MutexGuard<'static, Line>,
+) -> std::sync::MutexGuard<'static, Line> {
+    line.ran_waiters += 1;
+    let mut line = RAN.wait(line).unwrap_or_else(|e| e.into_inner());
+    line.ran_waiters -= 1;
+    line
+}
 /// Signalled when work is pushed to [`LINE`].
 static GIVEN: Condvar = Condvar::new();
 /// Signalled when the worker completes work (wakes drains and full-queue waiters).
@@ -169,7 +197,7 @@ fn push(work: Work) {
     if line.queue.len() >= MOST_QUEUED {
         let began = Instant::now();
         while line.queue.len() >= MOST_QUEUED {
-            line = RAN.wait(line).unwrap_or_else(|e| e.into_inner());
+            line = wait_ran(line);
         }
         add(FULL, 1);
         add(FULL_US, began.elapsed().as_micros() as u64);
@@ -213,7 +241,7 @@ fn wait_all(why: Drain) {
         return;
     }
     while line.done < target {
-        line = RAN.wait(line).unwrap_or_else(|e| e.into_inner());
+        line = wait_ran(line);
     }
     drop(line);
     add(DRAINS + 2 * why as usize, 1);
@@ -260,12 +288,15 @@ fn worker() {
             std::process::abort();
         }
         add(RUN_US, began.elapsed().as_micros() as u64);
-        {
+        let wake = {
             let mut line = lock();
-            line.done += 1;
+            let wake = line.complete_one();
             DONE.store(line.done, SeqCst);
+            wake
+        };
+        if wake {
+            RAN.notify_all();
         }
-        RAN.notify_all();
     }
 }
 
@@ -329,6 +360,28 @@ mod tests {
     }
 
     /// Calls run in strict FIFO order even past a full line, and `wait_all` waits for completion.
+    #[test]
+    fn completion_notifies_only_when_waiters_exist() {
+        let mut line = super::Line::new();
+
+        line.pushed = 4;
+
+        assert!(!line.complete_one());
+        assert_eq!(line.done, 1);
+
+        line.ran_waiters = 1;
+        assert!(line.complete_one());
+        assert_eq!(line.done, 2);
+
+        line.ran_waiters = 3;
+        assert!(line.complete_one());
+        assert_eq!(line.done, 3);
+
+        line.ran_waiters = 0;
+        assert!(!line.complete_one());
+        assert_eq!(line.done, line.pushed);
+    }
+
     #[test]
     fn calls_run_in_order_and_a_drain_waits_for_them() {
         let seen = Arc::new(Mutex::new(Vec::new()));
