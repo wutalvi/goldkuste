@@ -131,8 +131,18 @@ pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
 const LAYOUT_RESOLVE_SOURCE: u32 = 9;
 const LAYOUT_RESOLVE_DEST: u32 = 10;
 const LAYOUT_SHADING_RATE_SOURCE: u32 = 11;
-const LAYOUT_DIRECT_GENERIC_READ: u32 = 19;
-const LAYOUT_DIRECT_UNORDERED_ACCESS: u32 = 20;
+const LAYOUT_DIRECT_COMMON: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON.0 as u32;
+const LAYOUT_DIRECT_GENERIC_READ: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ.0 as u32;
+const LAYOUT_DIRECT_UNORDERED_ACCESS: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS.0 as u32;
+const LAYOUT_DIRECT_SHADER_RESOURCE: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE.0 as u32;
+const LAYOUT_DIRECT_COPY_SOURCE: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE.0 as u32;
+const LAYOUT_DIRECT_COPY_DEST: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_DEST.0 as u32;
+const LAYOUT_COMPUTE_COMMON: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON.0 as u32;
+const LAYOUT_COMPUTE_GENERIC_READ: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ.0 as u32;
+const LAYOUT_COMPUTE_UNORDERED_ACCESS: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS.0 as u32;
+const LAYOUT_COMPUTE_SHADER_RESOURCE: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE.0 as u32;
+const LAYOUT_COMPUTE_COPY_SOURCE: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE.0 as u32;
+const LAYOUT_COMPUTE_COPY_DEST: u32 = windows::Win32::Graphics::Direct3D12::D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST.0 as u32;
 const LAYOUT_DISPLAYED: u32 = 31;
 
 /// The sync bits the title's sync mapping gives (`gctx_state_code_to_barrier_sync`
@@ -1408,9 +1418,18 @@ fn compute_layout(layout: u32) -> u32 {
         | LAYOUT_SHADER_RESOURCE
         | LAYOUT_COPY_SOURCE
         | LAYOUT_COPY_DEST
-        | 24..=29 => layout,
-        // DIRECT_QUEUE_* (16..=21) -> COMPUTE_QUEUE_* (24..=29)
-        16..=21 => layout + 8,
+        | LAYOUT_COMPUTE_COMMON
+        | LAYOUT_COMPUTE_GENERIC_READ
+        | LAYOUT_COMPUTE_UNORDERED_ACCESS
+        | LAYOUT_COMPUTE_SHADER_RESOURCE
+        | LAYOUT_COMPUTE_COPY_SOURCE
+        | LAYOUT_COMPUTE_COPY_DEST => layout,
+        LAYOUT_DIRECT_COMMON => LAYOUT_COMPUTE_COMMON,
+        LAYOUT_DIRECT_GENERIC_READ => LAYOUT_COMPUTE_GENERIC_READ,
+        LAYOUT_DIRECT_UNORDERED_ACCESS => LAYOUT_COMPUTE_UNORDERED_ACCESS,
+        LAYOUT_DIRECT_SHADER_RESOURCE => LAYOUT_COMPUTE_SHADER_RESOURCE,
+        LAYOUT_DIRECT_COPY_SOURCE => LAYOUT_COMPUTE_COPY_SOURCE,
+        LAYOUT_DIRECT_COPY_DEST => LAYOUT_COMPUTE_COPY_DEST,
         // Graphics-only layouts (RENDER_TARGET, DEPTH_STENCIL_*, RESOLVE_*, etc.)
         _ => LAYOUT_COMMON,
     }
@@ -1430,15 +1449,15 @@ fn compute_texture_side(sync: u32, access: u32, layout: u32) -> (u32, u32, u32) 
     }
     // Valid compute-queue texture accesses per layout.
     let layout_mask = match layout {
-        LAYOUT_COMMON | 24 => ACCESS_UNORDERED_ACCESS | ACCESS_SHADER_RESOURCE | ACCESS_COPY_DEST | ACCESS_COPY_SOURCE,
-        LAYOUT_GENERIC_READ | 27 => ACCESS_SHADER_RESOURCE | ACCESS_COPY_SOURCE,
-        LAYOUT_UNORDERED_ACCESS | 29 => ACCESS_UNORDERED_ACCESS,
-        LAYOUT_SHADER_RESOURCE | 28 => ACCESS_SHADER_RESOURCE,
-        LAYOUT_COPY_SOURCE | 25 => ACCESS_COPY_SOURCE,
-        LAYOUT_COPY_DEST | 26 => ACCESS_COPY_DEST,
+        LAYOUT_COMMON | LAYOUT_COMPUTE_COMMON => ACCESS_UNORDERED_ACCESS | ACCESS_SHADER_RESOURCE | ACCESS_COPY_DEST | ACCESS_COPY_SOURCE,
+        LAYOUT_GENERIC_READ | LAYOUT_COMPUTE_GENERIC_READ => ACCESS_SHADER_RESOURCE | ACCESS_COPY_SOURCE,
+        LAYOUT_UNORDERED_ACCESS | LAYOUT_COMPUTE_UNORDERED_ACCESS => ACCESS_UNORDERED_ACCESS,
+        LAYOUT_SHADER_RESOURCE | LAYOUT_COMPUTE_SHADER_RESOURCE => ACCESS_SHADER_RESOURCE,
+        LAYOUT_COPY_SOURCE | LAYOUT_COMPUTE_COPY_SOURCE => ACCESS_COPY_SOURCE,
+        LAYOUT_COPY_DEST | LAYOUT_COMPUTE_COPY_DEST => ACCESS_COPY_DEST,
         _ => 0,
     };
-    let is_common_layout = matches!(layout, LAYOUT_COMMON | 24);
+    let is_common_layout = matches!(layout, LAYOUT_COMMON | LAYOUT_COMPUTE_COMMON);
     if access == ACCESS_COMMON {
         return if is_common_layout {
             (sync, ACCESS_COMMON, layout)
@@ -3201,6 +3220,45 @@ mod copy_source_layout_tests {
     }
 
     #[test]
+    fn compute_layout_maps_sdk_queue_layouts_correctly() {
+        let cases = [
+            (LAYOUT_DIRECT_COMMON, LAYOUT_COMPUTE_COMMON),
+            (LAYOUT_DIRECT_GENERIC_READ, LAYOUT_COMPUTE_GENERIC_READ),
+            (LAYOUT_DIRECT_UNORDERED_ACCESS, LAYOUT_COMPUTE_UNORDERED_ACCESS),
+            (LAYOUT_DIRECT_SHADER_RESOURCE, LAYOUT_COMPUTE_SHADER_RESOURCE),
+            (LAYOUT_DIRECT_COPY_SOURCE, LAYOUT_COMPUTE_COPY_SOURCE),
+            (LAYOUT_DIRECT_COPY_DEST, LAYOUT_COMPUTE_COPY_DEST),
+        ];
+
+        for (direct, compute) in cases {
+            assert_eq!(compute_layout(direct), compute);
+            assert_eq!(compute_layout(compute), compute);
+        }
+
+        assert_eq!(compute_layout(LAYOUT_COMMON), LAYOUT_COMMON);
+        assert_eq!(compute_layout(LAYOUT_UNDEFINED), LAYOUT_UNDEFINED);
+    }
+
+    #[test]
+    fn compute_layout_preserves_compatible_texture_access() {
+        let cases = [
+            (LAYOUT_COMPUTE_GENERIC_READ, ACCESS_SHADER_RESOURCE),
+            (LAYOUT_COMPUTE_GENERIC_READ, ACCESS_COPY_SOURCE),
+            (LAYOUT_COMPUTE_UNORDERED_ACCESS, ACCESS_UNORDERED_ACCESS),
+            (LAYOUT_COMPUTE_SHADER_RESOURCE, ACCESS_SHADER_RESOURCE),
+            (LAYOUT_COMPUTE_COPY_SOURCE, ACCESS_COPY_SOURCE),
+            (LAYOUT_COMPUTE_COPY_DEST, ACCESS_COPY_DEST),
+        ];
+
+        for (layout, access) in cases {
+            assert_eq!(
+                compute_texture_side(SYNC_ALL, access, layout),
+                (SYNC_ALL, access, layout)
+            );
+        }
+    }
+
+    #[test]
     fn compute_barrier_sanitization_avoids_invalid_combinations() {
         // Global barrier with graphics-only access (RENDER_TARGET=0x8) must not turn
         // into ACCESS_COMMON paired with COMPUTE_SHADING.
@@ -3237,7 +3295,7 @@ mod copy_source_layout_tests {
         assert_eq!(u.sync, [SYNC_NONE, SYNC_COMPUTE_SHADING]);
         assert_eq!(u.access, [ACCESS_NO_ACCESS, ACCESS_UNORDERED_ACCESS]);
 
-        // DIRECT_QUEUE_GENERIC_READ (19) maps to COMPUTE_QUEUE_GENERIC_READ (27) and
+        // DIRECT_QUEUE_GENERIC_READ maps to COMPUTE_QUEUE_GENERIC_READ and
         // strips graphics-only access bits while keeping SHADER_RESOURCE.
         let d = sanitize_compute_texture(&Texture {
             sync: [0x10, SYNC_COPY],
@@ -3249,7 +3307,7 @@ mod copy_source_layout_tests {
         });
         assert_eq!(d.sync, [SYNC_COMPUTE_SHADING, SYNC_COPY]);
         assert_eq!(d.access, [ACCESS_SHADER_RESOURCE, ACCESS_COPY_DEST]);
-        assert_eq!(d.layout, [27, LAYOUT_COPY_DEST]);
+        assert_eq!(d.layout, [LAYOUT_COMPUTE_GENERIC_READ, LAYOUT_COPY_DEST]);
     }
 
 
