@@ -136,7 +136,21 @@ fn lock() -> std::sync::MutexGuard<'static, Line> {
 
 /// Whether any queued calls have not yet finished running. False when off.
 pub(crate) fn busy() -> bool {
-    on() && PUSHED.load(SeqCst) != DONE.load(SeqCst)
+    on() && pending_work(
+        || DONE.load(SeqCst),
+        || PUSHED.load(SeqCst),
+    )
+}
+
+#[inline]
+fn pending_work(
+    read_done: impl FnOnce() -> u64,
+    read_pushed: impl FnOnce() -> u64,
+) -> bool {
+    // Read completion before enqueue progress so concurrent updates
+    // cannot hide work that remained pending throughout the snapshot.
+    let done = read_done();
+    read_pushed() > done
 }
 
 /// Reason the title thread drained the worker ([`drain`]).
@@ -344,6 +358,31 @@ pub(crate) fn line(frames: f64) {
 mod tests {
     use super::{Drain, Work, opted_value, push, wait_all};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn busy_snapshot_handles_concurrent_progress() {
+        use std::cell::Cell;
+
+        let counters = Cell::new((1u64, 0u64));
+
+        let read = |completion: bool| {
+            let previous = counters.replace((2, 1));
+            if completion {
+                previous.1
+            } else {
+                previous.0
+            }
+        };
+
+        assert!(super::pending_work(
+            || read(true),
+            || read(false),
+        ));
+
+        assert!(!super::pending_work(|| 10, || 10));
+        assert!(super::pending_work(|| 10, || 11));
+        assert!(super::pending_work(|| 10, || 64));
+    }
 
     #[test]
     fn opt_in_parsing_accepts_expected_values() {
