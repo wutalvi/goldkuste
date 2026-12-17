@@ -269,7 +269,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))
         .and_then(|want| {
-            let found = offered.iter().find(|(_, name)| name == &want || name.starts_with(&format!("{want}.")));
+            let found = offered.iter().find(|(_, name)| name == &want || name.strip_prefix(want.as_str()).is_some_and(|tail| tail.starts_with('.')));
             match found {
                 Some((id, name)) => tracing::info!(requested = %want, selected = %name, id = format_args!("{id:#x}"), "FSR: overriding upscaler version (BOGDY_FSR_VERSION)"),
                 None => tracing::info!(requested = %want, "FSR: this card does not offer that upscaler version; the runtime's own pick"),
