@@ -9,16 +9,17 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
-$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.2'
+$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.3'
 
-$data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.0\data'
+$data = Join-Path $home_ 'data'
+$legacyData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.0\data'
 $cache = Join-Path $home_ 'bogdy-cache'
 $logs = Join-Path $home_ 'logs'
 $results = Join-Path $home_ ('resultados\' + (Get-Date -Format yyyyMMdd-HHmmssfff))
 $gameNote = Join-Path $home_ 'game-folder.txt'
 
 if (Get-Process victory-amd,game_scarlett_master -ErrorAction SilentlyContinue) {
-    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.2 Stable.'
+    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.3 Stable.'
 }
 
 if ([string]::IsNullOrWhiteSpace($GameDirectory) -and (Test-Path -LiteralPath $gameNote -PathType Leaf)) {
@@ -57,11 +58,32 @@ foreach ($name in $temporarySwitches) {
     [Environment]::SetEnvironmentVariable($name, $null, 'Process')
 }
 
+# Migrate existing saves and settings on the first launch.
+if (!(Test-Path -LiteralPath $data) -and
+    (Test-Path -LiteralPath $legacyData -PathType Container)) {
+
+    New-Item -ItemType Directory -Force $home_ | Out-Null
+
+    $temporaryData = Join-Path $home_ ('data-migration-' + [guid]::NewGuid().ToString('N'))
+
+    try {
+        Copy-Item -LiteralPath $legacyData `
+            -Destination $temporaryData -Recurse -Force
+
+        Move-Item -LiteralPath $temporaryData -Destination $data
+
+        Write-Host '[OK] Existing saves migrated to Goldkuste 2.6.3.' -ForegroundColor Green
+    }
+    catch {
+        throw "Save migration failed. Original saves preserved. $_"
+    }
+}
+
 New-Item -ItemType Directory -Force $home_, $data, $cache, $logs, $results | Out-Null
 
 Set-Content -LiteralPath $gameNote -Value $GameDirectory -Encoding utf8NoBOM
 
-# Goldkuste 2.6.2 Stable configuration.
+# Goldkuste 2.6.3 Stable configuration.
 $env:VICTORY_NO_AUTO_DEPS = '1'
 $env:VICTORY_200_PROFILE = 'B'
 
@@ -93,7 +115,7 @@ $env:BOGDY_PERF_OVERLAY = '1'
 $env:BOGDY_BORDERLESS_STRETCH = '1'
 
 # Unlimited FPS and persistent F10 settings.
-Write-Host 'Goldkuste 2.6.2 Stable | Windows x64' -ForegroundColor Cyan
+Write-Host 'Goldkuste 2.6.3 Stable | Windows x64' -ForegroundColor Cyan
 
 if ($Diagnostics) {
     Write-Host "F11: $results"
