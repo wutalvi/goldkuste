@@ -1,5 +1,5 @@
 [CmdletBinding()]
-# Goldküste 2.6.0: starts victory-amd.exe (the engine with Goldküste's AMD layer) for the
+# Goldküste 2.6.1 Alpha 2: starts victory-amd.exe (the engine with Goldküste's AMD layer) for the
 # AMD launcher and by hand. It takes the launcher's arguments of the earlier betas; those that belonged
 # to the old engine are accepted and have no effect here (the F1 menu in the game holds the picture
 # options now, in its own settings file beside the saves).
@@ -202,7 +202,7 @@ if ($streamBudget) { $arguments += @('--stream-budget', "$streamBudget") }
 if ($cardBudget) { $arguments += @('--card-budget', "$cardBudget") }
 $arguments += '--'
 if (!$Intro) { $arguments += '-skipToIIS' }
-Write-Host "Goldküste (2.6.0): Xbox Series $(if ($Console -eq 'series-x') { 'X' } else { 'S' })"
+Write-Host "Goldküste (2.6.1 Alpha 2): Xbox Series $(if ($Console -eq 'series-x') { 'X' } else { 'S' })"
 Write-Host 'The first start makes every pipeline before the game takes input: wait for the count at the top to finish.'
 Write-Host "Log: $log"
 $process = Start-Process -FilePath $Executable -ArgumentList $arguments -WorkingDirectory $root -NoNewWindow -PassThru `

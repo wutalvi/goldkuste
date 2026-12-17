@@ -4,14 +4,14 @@
 param(
     # x86-64-v3 (AVX2/BMI2/FMA) runs on every Ryzen and on Intel since Haswell. znver2 also turns on
     # AMD-only SSE4a, which LLVM may emit, so a znver2 build can fault on Intel processors: keep it for Zen-only tests.
-    [ValidateSet('generic','x86-64-v3','znver2','znver5')][string]$CpuTarget = 'x86-64-v3'
+    [ValidateSet('generic','x86-64-v3','znver2','znver5')][string]$CpuTarget = 'znver5'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 if (Get-Process victory-amd -ErrorAction SilentlyContinue) { throw 'The game is running: not building.' }
-$commit = "2501local"
-$dirty = $true
+$commit = (& git -C $root rev-parse --short=8 HEAD).Trim()
+$dirty = [bool]@(& git -C $root status --porcelain --untracked-files=no).Count
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $root "build\artifacts\$commit-$CpuTarget-$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
