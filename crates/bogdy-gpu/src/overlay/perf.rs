@@ -1048,7 +1048,8 @@ mod sampler {
             s.minute = VecDeque::from([20.0, 30.0]);
             s.times.clone_from(&s.minute);
             assert_eq!(s.readout().rate.unwrap().0.round(), 40.0);
-            assert!(s.panel().texts().contains("BY WUTAL"));
+            assert!(s.panel().texts().contains("GOLDKÜSTE"));
+            assert!(s.panel().texts().contains("AMD"));
         }
 
         /// The panel with made-up figures, written to `BOGDY_UI_SNAPSHOT`.
