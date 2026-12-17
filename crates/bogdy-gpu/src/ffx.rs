@@ -362,7 +362,12 @@ pub(crate) fn attempts(offered: &[(u64, String)], asked: Option<u64>) -> Vec<Opt
     if asked.is_some() {
         order.push(None);
     }
-    order.extend(offered.iter().filter(|(id, name)| name.starts_with("3.") && asked != Some(*id)).map(|(id, _)| Some(*id)));
+    // Goldkuste B2-10A: try each explicit provider at most once.
+    for (id, name) in offered {
+        if name.starts_with("3.") && !order.contains(&Some(*id)) {
+            order.push(Some(*id));
+        }
+    }
     order
 }
 
@@ -440,6 +445,27 @@ mod tests {
     #[test]
     fn should_fall_back_to_fsr_3_when_the_runtimes_pick_is_refused() {
         assert_eq!(attempts(&offered(), None), [None, Some(31)]);
+    }
+
+    #[test]
+    fn duplicate_provider_ids_are_only_tried_once() {
+        let offered = vec![
+            (4, "4.1.2".to_owned()),
+            (31, "3.1.6".to_owned()),
+            (31, "3.1.6".to_owned()),
+            (32, "3.2.0".to_owned()),
+            (32, "3.2.0".to_owned()),
+        ];
+
+        assert_eq!(
+            attempts(&offered, None),
+            [None, Some(31), Some(32)]
+        );
+
+        assert_eq!(
+            attempts(&offered, Some(31)),
+            [Some(31), None, Some(32)]
+        );
     }
 
     #[test]
