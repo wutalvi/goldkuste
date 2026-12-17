@@ -899,31 +899,35 @@ impl Lanes {
         // A full worker probe must never transfer one request's wait to a
         // different lane. Serve fronts at the bypass bound first, breaking
         // ties by the same weighted order as ordinary work.
-        let ((can_bypass, _), winner, bytes) = self
+        let ((can_bypass, _), winner, request) = self
             .lanes
             .iter()
             .filter_map(|(&id, l)| {
                 let (seq, req, ..) = l.reads.front()?;
                 let order = (l.bypasses < MAX_HOL_BYPASS, key(l, *seq));
-                Some((order, id, staging_bytes(req)))
+                Some((order, id, req))
             })
             .min_by_key(|&(k, ..)| k)?;
 
-        let id = if fits(bytes) {
-            winner
+        // Goldkuste A3-02: calculate staging for the selected front only.
+        // Carry the admitted byte count into the job without recomputing it.
+        let bytes = staging_bytes(request);
+        let (id, staging) = if fits(bytes) {
+            (winner, bytes)
         } else {
             let next = if can_bypass {
                 self.lanes
                     .iter()
                     .filter_map(|(&id, l)| {
                         let (seq, req, ..) = l.reads.front()?;
-                        fits(staging_bytes(req)).then_some((key(l, *seq), id))
+                        let bytes = staging_bytes(req);
+                        fits(bytes).then_some((key(l, *seq), id, bytes))
                     })
-                    .min_by_key(|&(k, _)| k)
+                    .min_by_key(|&(k, ..)| k)
             } else {
                 None
             };
-            let Some((admitted, id)) = next else {
+            let Some((admitted, id, bytes)) = next else {
                 if !can_bypass {
                     stats::capped_probe();
                 }
@@ -942,7 +946,7 @@ impl Lanes {
                     stats::bypassed(lane.bypasses);
                 }
             }
-            id
+            (id, bytes)
         };
         let lane = self.lanes.get_mut(&id)?;
         let class = lane.class;
@@ -951,7 +955,6 @@ impl Lanes {
             stats::capped_start();
         }
         lane.bypasses = 0;
-        let staging = staging_bytes(&request);
         lane.running.insert(seq, request.address_destination());
         self.staged += staging;
         let size = u64::from(request.destination_size.max(request.source_size)).max(1);
@@ -2253,6 +2256,59 @@ mod queue_tests {
             assert_eq!((job.seq, job.request.tag), (seq, seq));
             lanes.finish(&job, Ok(()));
         }
+    }
+
+    #[test]
+    fn selected_staging_is_preserved_in_normal_and_bypass_paths() {
+        let mut lanes = test_lanes(8 << 20);
+
+        lanes.lanes.insert(1, Lane::new(0, 8));
+        lanes.lanes.insert(2, Lane::new(1, 8));
+        lanes.lanes.insert(3, Lane::new(-1, 8));
+
+        let enqueue = |lanes: &mut Lanes, id: u64, size: u32, options: u64| {
+            lanes.lanes.get_mut(&id).unwrap().unsubmitted.push(
+                Command::Read(
+                    QueuedRequest::new(test_req(size, options)),
+                    None,
+                ),
+            );
+            lanes.submit(id);
+        };
+
+        // Ordinary file request occupies six of eight MiB.
+        enqueue(&mut lanes, 1, 6 << 20, 0);
+        let first = lanes.start().unwrap();
+
+        assert_eq!(first.staging, 6 << 20);
+        assert_eq!(lanes.staged, 6 << 20);
+
+        // A four MiB file cannot fit, but a memory source needs no staging.
+        enqueue(&mut lanes, 2, 4 << 20, 0);
+        enqueue(&mut lanes, 3, 4 << 20, MEMORY_SOURCE);
+
+        lanes.clock[2] = 0;
+        lanes.clock[0] = 1;
+
+        let bypass = lanes.start().unwrap();
+
+        assert_eq!(bypass.lane, 3);
+        assert_eq!(bypass.staging, 0);
+        assert_eq!(lanes.staged, 6 << 20);
+
+        lanes.finish(&bypass, Ok(()));
+        lanes.finish(&first, Ok(()));
+
+        let remaining = lanes.start().unwrap();
+
+        assert_eq!(remaining.lane, 2);
+        assert_eq!(remaining.staging, 4 << 20);
+        assert_eq!(lanes.staged, 4 << 20);
+
+        lanes.finish(&remaining, Ok(()));
+
+        assert_eq!(lanes.staged, 0);
+        assert!(lanes.start().is_none());
     }
 
     #[test]
