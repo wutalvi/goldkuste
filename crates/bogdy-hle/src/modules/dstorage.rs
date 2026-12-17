@@ -1421,7 +1421,10 @@ extern "system" fn submit(this: QueueRef) {
     // Workers recheck the lane predicate under this lock. Release it first
     // so a woken worker can start a read without contending with Submit.
     drop(lanes);
-    scheduler.work.notify_all();
+    // Goldkuste B2-07A: an empty submission adds no work.
+    if pending != 0 {
+        scheduler.work.notify_all();
+    }
 }
 
 /// Ends the queue whatever its reference count: what was not started never
