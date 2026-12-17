@@ -1,111 +1,189 @@
-<div align="center">
+# Goldküste
 
-# G O L D K Ü S T E
+**Performance-oriented console-to-PC compatibility project.**
 
-### AMD OPTIMIZED COMPATIBILITY PROJECT
+![Version](https://img.shields.io/badge/version-2.6.1-blue)
+![Channel](https://img.shields.io/badge/channel-stable-success)
+![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)
+![Language](https://img.shields.io/badge/language-Rust-orange)
+![Architecture](https://img.shields.io/badge/architecture-x86__64-blue)
 
-![Version](https://img.shields.io/badge/VERSION-2.6.1-FF8B85?style=for-the-badge)
-![Channel](https://img.shields.io/badge/CHANNEL-STABLE-65D6A6?style=for-the-badge)
-![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS_x64-20202C?style=for-the-badge)
-
-![CPU](https://img.shields.io/badge/CPU-ZEN_5-F5A66B?style=flat-square)
-![GPU](https://img.shields.io/badge/GPU-RDNA_4-E879A9?style=flat-square)
-![Language](https://img.shields.io/badge/LANGUAGE-RUST-20202C?style=flat-square)
-
-**Developed by WUTAL · Based on VIctory Bogdy**
-
-[Changelog](CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [License](LICENSE)
-
-</div>
+Developed and maintained by **WUTAL**.
 
 ---
 
 ## Overview
 
-Goldküste is an independent compatibility project based on
-VIctory Bogdy, focused on AMD Zen 5 and RDNA 4 hardware.
+Goldküste is a performance-oriented compatibility project based on VIctory by Bogdy.
 
-The project focuses on runtime efficiency, frame pacing,
-thread scheduling, memory management and asset streaming.
+Development focuses on CPU scheduling, graphics translation, rendering stability, memory management, hardware compatibility and frame-time consistency.
 
-## Technical specifications
+Goldküste is not an original game engine.
 
-| Subsystem | Configuration |
+## Current release
+
+| Property | Details |
 | :--- | :--- |
-| CPU architecture | AMD Zen 5 |
-| Compiler target | znver5 |
-| GPU architecture | AMD RDNA 4 |
-| Thin workers | 14 |
-| DirectStorage workers | 12 |
-| DirectStorage prefetch | 6144 MB |
-| Async Compute | Enabled |
-| Submit Ahead | Enabled |
-| Frame-rate limit | Unlimited |
-| Distribution | Windows x64 |
-| Release channel | Stable |
+| Version | 2.6.1 Stable |
+| Channel | Stable |
+| Release date | December 17, 2026 |
+| Platform | Windows x64 |
+| Editions | Zen 5 / Universal |
+| Release commit | `55dada7` |
+| Package integrity | SHA256 verified |
+| Development | WUTAL |
 
-## Engine optimizations
+## Technical improvements
 
-- Reduced redundant thread synchronization.
-- Selective worker notification.
-- Reduced temporary memory allocations.
-- Improved draw-list scheduling.
-- Optimized runtime configuration.
-- Improved launcher environment management.
+### CPU & Worker Scheduling
 
-## Validation environment
+- Selective worker notifications.
+- Reduced redundant thread wake-ups.
+- Optimized command translation.
+- Reduced allocation overhead.
+- Improved queue processing.
+- Adaptive worker configuration.
 
-| Hardware | Specification |
-| :--- | :--- |
-| Processor | AMD Ryzen 7 9700X |
-| Graphics | AMD Radeon RX 9070 XT |
-| VRAM | 16 GB |
-| Memory | 32 GB |
-| Operating system | Windows 11 Pro |
+### Graphics & Rendering
 
-## Runtime controls
+- AMD FidelityFX Super Resolution integration.
+- Frame Generation support.
+- Temporal history corrections.
+- Ray Tracing stability improvements.
+- Hardware-aware rendering configuration.
 
-| Key | Function |
-| :---: | :--- |
-| F9 | Performance overlay |
-| F10 | Engine settings |
-| F11 | Performance diagnostics |
+### Memory & Streaming
 
-## Release integrity
+- DirectStorage request processing improvements.
+- Optimized prefetching.
+- Texture streaming improvements.
+- Memory management optimizations.
+- Reduced synchronization overhead.
+- Frame-time consistency improvements.
 
-Each distribution includes a SHA256 integrity manifest.
-Release archives are accompanied by an external SHA256 checksum.
+## Available editions
 
-## Project scope
+### Zen 5 Edition
 
-Goldküste is not the original game engine.
-It is an independent, unofficial compatibility project.
+Dedicated build targeting AMD Zen 5 processors.
 
-No game files are included.
+Recommended for compatible AMD Ryzen Zen 5 systems.
 
-Performance may vary depending on hardware and configuration.
+### Universal Edition
 
-## Español
+General-purpose build targeting a wider range of compatible AMD and Intel processors.
 
-Goldküste es un proyecto independiente de compatibilidad
-basado en VIctory Bogdy, orientado a procesadores AMD Zen 5
-y tarjetas gráficas AMD RDNA 4.
+Universal does not imply support for every x64 processor or graphics card.
 
-Su desarrollo se centra en la optimización del rendimiento,
-la gestión de hilos, la estabilidad y la carga de recursos.
+## Hardware compatibility
 
-## Credits and licensing
+| Hardware | Edition | Status |
+| :--- | :--- | :--- |
+| Ryzen 7 9700X + RX 9070 XT | Zen 5 | Validated |
+| Ryzen 7 5800X + RX 6800 XT | Universal | Validated |
+| AMD RDNA 3 | Universal | Pending validation |
+| NVIDIA GeForce | Universal | Experimental |
+| Intel Arc | Universal | Experimental |
+| Linux | N/A | Not officially validated |
 
-- Goldküste development: WUTAL
-- Upstream project: VIctory Bogdy
-- Third-party components: see NOTICE.md and licenses/
+FSR and Frame Generation availability may vary depending on GPU architecture, graphics drivers and rendering settings.
+
+Performance results may vary between hardware configurations.
+
+## Requirements
+
+- Compatible Windows x64 installation.
+- Compatible x64 processor.
+- PowerShell 7 x64.
+- Compatible graphics hardware and drivers.
+- Original, legally obtained game files.
+
+## Installation
+
+1. Download the appropriate edition from the official Releases section.
+2. Extract the complete ZIP archive.
+3. Install any required dependencies.
+4. Configure the location of your game files if requested.
+5. Execute `JUGAR.cmd`.
+6. Configure graphics settings according to your hardware.
+
+Do not mix executables or libraries from different releases.
+
+## Downloads
+
+[Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases)
+
+### Goldküste 2.6.1 Stable
+
+- `Goldkuste-2.6.1-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.1-Stable-Windows-Universal.zip`
+
+### Goldküste 2.6.0 Stable
+
+- `Goldkuste-2.6.0-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.0-Stable-Windows-Universal.zip`
+
+SHA256 checksum files are provided alongside the packages.
+
+## Integrity verification
+
+Use PowerShell to verify the integrity of your downloaded package:
+
+```powershell
+Get-FileHash ".\Goldkuste-2.6.1-Stable-Windows-Zen5.zip" -Algorithm SHA256
+```
+
+Compare the resulting hash against the corresponding `.sha256` file provided with the official release.
+
+Both Goldküste 2.6.1 Stable packages passed SHA256 verification.
+
+## Development lifecycle
+
+| Milestone | Focus | Status |
+| :--- | :--- | :--- |
+| Alpha 1 | Worker Scheduling | Completed |
+| Alpha 2 | CPU & Command Translation | Completed |
+| Alpha 3 | DirectStorage & Prefetch | Completed |
+| Alpha 4 | Adaptive Hardware & FSR | Completed |
+| Beta 1 | Rendering Stability | Completed |
+| Beta 2 | Memory & Frame-Time Optimization | Completed |
+| Stable | Release Validation | Completed |
+
+## Reporting issues
+
+Please include the following information when reporting an issue:
+
+- Goldküste version and edition.
+- CPU and GPU model.
+- Graphics driver version.
+- Operating system.
+- Resolution and graphics settings.
+- FSR and Frame Generation configuration.
+- Relevant logs and reproduction steps.
+
+## Official distribution
+
+Only download Goldküste from official distribution channels.
+
+Unofficial packages and modified executables may contain unauthorized modifications or malicious software.
+
+Official repository:
+
+https://git.gtahub.st/Wutal/goldkuste
+
+## Credits & Attribution
+
+- **WUTAL** - Goldküste development and maintenance.
+- **Bogdy** - Original VIctory project.
+- **Trusted Testers** - Hardware validation and feedback.
+- **Upstream contributors** - Original compatibility components.
+
+Refer to the repository license files for applicable licensing terms and third-party attribution.
+
+Goldküste is an independent project and is not affiliated with Rockstar Games, Take-Two Interactive, Microsoft or AMD.
+
+No original game files are included.
 
 ---
 
-<div align="center">
-
-**GOLDKÜSTE — 2.6.1 STABLE**
-
-Developed by WUTAL
-
-</div>
+**Goldküste - Developed by WUTAL.**
