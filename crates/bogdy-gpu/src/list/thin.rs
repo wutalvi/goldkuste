@@ -568,6 +568,10 @@ fn take_required(ready: &mut VecDeque<Arc<Recording>>, by_size: bool) -> Option<
 }
 
 fn take_ready(ready: &mut VecDeque<Arc<Recording>>, submitting: bool, by_size: bool) -> Option<Arc<Recording>> {
+    // Goldkuste A2-04: skip priority scans for empty or single-job queues.
+    if ready.len() <= 1 {
+        return ready.pop_front();
+    }
     if submitting && let Some(required) = take_required(ready, by_size) {
         return Some(required);
     }
