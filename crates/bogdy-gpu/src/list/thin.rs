@@ -1572,12 +1572,16 @@ fn promote_pending(
     if by_size {
         order_pending_by_work(pending);
     }
-    let mut promoted = smallvec::SmallVec::<[Arc<Recording>; 32]>::new();
-    let mut ready = held(queue);
-    if ready.queue.is_empty() {
+    // Goldkuste A2-02: avoid unnecessary ready-queue scans.
+    if pending.is_empty() {
         return (None, 0);
     }
+    let mut promoted = smallvec::SmallVec::<[Arc<Recording>; 32]>::new();
+    let mut ready = held(queue);
     for rec in pending {
+        if ready.queue.is_empty() {
+            break;
+        }
         if !rec.done()
             && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
             && let Some(r) = ready.queue.remove(pos)
