@@ -5,8 +5,8 @@
 //! stacks cut to the frame pointers (`MiniDumpFilterMemory`), the module list
 //! with the paths cut to their file names (`MiniDumpFilterModulePaths`), and
 //! no optional data (`MiniDumpWithoutOptionalData`). No heap, no title memory,
-//! no environment, no handle data. The file is `crash.dmp` next to the crash
-//! log, one only (the next crash replaces it), and one larger than
+//! no environment, no handle data. The file is `crash-PID-TIMESTAMP.dmp` next to the crash
+//! log, uniquely named per crash, and one larger than
 //! [`MAX_BYTES`] is deleted instead of kept.
 
 use std::os::windows::io::AsRawHandle;
@@ -54,7 +54,7 @@ pub(crate) fn size_kept(size: u64) -> bool {
 /// `info`, if not null, points at the exception being dispatched on `thread`,
 /// which stays blocked while this runs.
 pub(crate) unsafe fn write_dump(path: &Path, info: *const EXCEPTION_POINTERS, thread: u32) -> Result<u64, String> {
-    let file = std::fs::File::create(path).map_err(|e| format!("cannot create the file: {e}"))?;
+    let file = std::fs::File::create_new(path).map_err(|e| format!("cannot create the file: {e}"))?;
     let exception = MINIDUMP_EXCEPTION_INFORMATION {
         ThreadId: thread,
         ExceptionPointers: info.cast_mut(),
@@ -103,7 +103,16 @@ pub(crate) unsafe fn for_unhandled(log: &Path, info: *const EXCEPTION_POINTERS) 
     if !enabled() || DONE.swap(true, Ordering::SeqCst) {
         return None;
     }
-    let path = dump_file(log);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+
+    let path = dump_file(log).with_file_name(format!(
+        "crash-{}-{}.dmp",
+        std::process::id(),
+        timestamp
+    ));
     // SAFETY: the calling thread's own id.
     let thread = unsafe { GetCurrentThreadId() };
     let info = info as usize;
