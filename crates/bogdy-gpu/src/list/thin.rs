@@ -332,7 +332,7 @@ impl Front {
         // ([`adapt`]). Not while this thread rewrites a global table: the
         // translation would wait for the rewrite it is inside.
         if !deferring() && !REWRITING.get() {
-            recording.clone().run_guarded();
+            recording.run_guarded();
             return;
         }
         let wake = {
