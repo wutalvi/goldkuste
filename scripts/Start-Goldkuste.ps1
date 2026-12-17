@@ -78,6 +78,7 @@ if ($AdaptiveWorkers) {
 
     Write-Host 'Worker profile: Adaptive' -ForegroundColor Cyan
 } else {
+    $env:BOGDY_DSTORAGE_ADAPTIVE = '0'
     $env:BOGDY_THIN_THREADS = '14'
     $env:BOGDY_DSTORAGE_WORKERS = '12'
 
