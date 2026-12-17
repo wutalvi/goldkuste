@@ -423,7 +423,7 @@ const TLS_WORDS_MAX: usize = 8;
 const TLS_WORDS_BATCH: usize = 4;
 
 thread_local! {
-    static TLS_WORDS: std::cell::RefCell<Vec<Vec<u64>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TLS_WORDS: std::cell::RefCell<smallvec::SmallVec<[Vec<u64>; TLS_WORDS_MAX]>> = std::cell::RefCell::new(smallvec::SmallVec::new());
 }
 
 fn take_word_buf() -> Vec<u64> {
