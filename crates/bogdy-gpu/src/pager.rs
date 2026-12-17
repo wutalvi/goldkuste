@@ -429,10 +429,10 @@ fn longest_free(used: u16) -> (u32, u32) {
     best
 }
 
-/// The first run of `n` free slots in a small page's bitmap.
-fn first_fit(used: u16, n: u32) -> Option<u32> {
+/// First free run that is not still the destination of a storage read.
+fn first_fit(used: u16, n: u32, mut available: impl FnMut(u32) -> bool) -> Option<u32> {
     let mask = ((1u32 << n) - 1) as u16;
-    (0..=16 - n).find(|&slot| used & (mask << slot) == 0)
+    (0..=16 - n).find(|&slot| used & (mask << slot) == 0 && available(slot))
 }
 
 /// The buddy allocator over the arena's pages: free blocks by order, each
@@ -649,9 +649,13 @@ impl State {
     }
 
     fn written_at(base: usize, page: u32, order: usize) -> bool {
+        Self::written_range(base + page as usize * PAGE, PAGE << order)
+    }
+
+    fn written_range(at: usize, len: usize) -> bool {
         let Some(f) = IN_FLIGHT.get() else { return false };
         let started = std::time::Instant::now();
-        let written = f(base + page as usize * PAGE, PAGE << order);
+        let written = f(at, len);
         add(IN_FLIGHT_ASKS, 1);
         add(IN_FLIGHT_NS, started.elapsed().as_nanos() as u64);
         written
@@ -805,17 +809,41 @@ impl State {
         self.index(page, s, true);
     }
 
+    /// Find a free run of slots that no outstanding storage request writes.
+    /// Check the usual lowest page first; only search other pages if it is busy.
+    fn reusable_slot(
+        &self,
+        n: u32,
+        gpu: bool,
+        mut written: impl FnMut(usize, usize) -> bool,
+    ) -> Option<(u32, u32)> {
+        let runs = &self.runs[usize::from(gpu)];
+        let first = (n as usize..=16)
+            .filter_map(|run| runs[run].first().copied())
+            .min()?;
+        let mut try_page = |page| {
+            let base = self.address(page);
+            let slot = first_fit(self.small[&page].used, n, |slot| {
+                !written(base + slot as usize * SLOT, n as usize * SLOT)
+            })?;
+            Some((page, slot))
+        };
+        if let Some(found) = try_page(first) {
+            return Some(found);
+        }
+        (n as usize..=16)
+            .flat_map(|run| runs[run].iter().copied())
+            .filter(|&page| page != first)
+            .find_map(try_page)
+    }
+
     /// `n` slots (1 to 16) in a small page of the class, from an existing
     /// page if one has them; a new page adds 64 KiB to the title's count,
     /// if that fits within the budget.
     fn slots(&mut self, t: &Locked, n: u32, gpu: bool) -> Option<usize> {
         if n <= 15 {
-            let found = (n as usize..=16)
-                .filter_map(|run| self.runs[usize::from(gpu)][run].first().copied())
-                .min();
-            if let Some(page) = found {
+            if let Some((page, slot)) = self.reusable_slot(n, gpu, Self::written_range) {
                 let mut s = self.small[&page];
-                let slot = first_fit(s.used, n).expect("a page indexed by its longest free run has it");
                 s.used |= (((1u32 << n) - 1) as u16) << slot;
                 self.set_small(page, s);
                 return Some(self.address(page) + slot as usize * SLOT);
@@ -1826,6 +1854,32 @@ mod tests {
                 assert_eq!(t.budget(), native);
             });
         }
+    }
+
+    #[test]
+    fn small_slots_skip_overlapping_storage_reads() {
+        let base = 0x100000;
+        let mut st = State::new(base, 4);
+        st.set_small(0, Small { gpu: false, used: 1 });
+        // Slot 2 is still being written. A two-slot run starting at slot 1
+        // overlaps it even though both slots are free in the bitmap.
+        let pending = base + 2 * SLOT;
+        assert_eq!(st.reusable_slot(2, false, |at, len| {
+            at < pending + SLOT && pending < at + len
+        }), Some((0, 3)));
+        assert_eq!(st.reusable_slot(2, false, |_, _| false), Some((0, 1)));
+    }
+
+    #[test]
+    fn small_slots_try_another_page_or_refuse_while_storage_is_busy() {
+        let base = 0x100000;
+        let mut st = State::new(base, 4);
+        st.set_small(0, Small { gpu: false, used: 1 });
+        st.set_small(1, Small { gpu: false, used: 1 });
+        st.set_small(2, Small { gpu: true, used: 1 });
+        assert_eq!(st.reusable_slot(1, false, |at, _| at < base + PAGE), Some((1, 1)));
+        assert_eq!(st.reusable_slot(1, false, |_, _| true), None);
+        assert_eq!(st.reusable_slot(1, false, |_, _| false), Some((0, 1)));
     }
 
     #[test]
