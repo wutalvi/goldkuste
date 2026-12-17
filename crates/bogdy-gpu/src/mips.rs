@@ -3878,7 +3878,7 @@ pub(crate) fn placed_pages(chunks: &[(usize, usize)]) -> Vec<(usize, usize)> {
     if notes.is_empty() {
         return Vec::new();
     }
-    let live: Vec<bool> = with_mips_read(|m| {
+    let live: smallvec::SmallVec<[bool; 64]> = with_mips_read(|m| {
         notes
             .iter()
             .map(|&(h, ..)| m.is_some_and(|m| record_ref(m, h).is_ok_and(|r| r.loaded.is_some())))
