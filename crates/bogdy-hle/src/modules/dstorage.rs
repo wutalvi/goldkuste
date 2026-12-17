@@ -991,12 +991,15 @@ impl Lanes {
     /// Moves a queue's enqueued commands to the workers (on the title's
     /// Submit, or because the queue fills).
     fn submit(&mut self, id: u64) {
-        let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
+        let Some((class, has_reads)) = self.lanes.get(&id)
+            .map(|l| (l.class, !l.reads.is_empty()))
+        else {
             return;
         };
-        // A class that had nothing waiting starts from now, not from the
-        // credit it left behind.
-        if !self
+        // Goldkuste A3-01: an active lane proves its class already has work.
+        // Skip the global lane scan for successive submissions.
+        // An idle class still starts from now, not its previous credit.
+        if !has_reads && !self
             .lanes
             .values()
             .any(|l| l.class == class && !l.reads.is_empty())
@@ -2177,6 +2180,54 @@ mod queue_tests {
         assert_eq!(lanes.staged, 0);
         assert_eq!(staging_bytes(&test_req(6 << 20, MEMORY_SOURCE)), 0);
         assert_eq!(staging_bytes(&test_req(6 << 20, MEMORY_SOURCE | ZLIB)), 0);
+    }
+
+    #[test]
+    fn submit_preserves_priority_clock_with_pending_reads() {
+        for pending_lane in [None, Some(1), Some(2), Some(3)] {
+            let mut lanes = test_lanes(STAGING);
+
+            lanes.lanes.insert(1, Lane::new(0, 8));
+            lanes.lanes.insert(2, Lane::new(0, 8));
+            lanes.lanes.insert(3, Lane::new(1, 8));
+
+            let enqueue = |lanes: &mut Lanes, id: u64| {
+                lanes.lanes.get_mut(&id).unwrap().unsubmitted.push(
+                    Command::Read(
+                        QueuedRequest::new(test_req(1, 0)),
+                        None,
+                    ),
+                );
+            };
+
+            if let Some(id) = pending_lane {
+                enqueue(&mut lanes, id);
+                lanes.submit(id);
+            }
+
+            lanes.clock[1] = 10;
+            lanes.now = 100;
+
+            let before = lanes.lanes[&1].reads.len();
+
+            enqueue(&mut lanes, 1);
+            lanes.submit(1);
+
+            let expected = if matches!(pending_lane, Some(1) | Some(2)) {
+                10
+            } else {
+                100
+            };
+
+            assert_eq!(
+                lanes.clock[1],
+                expected,
+                "pending_lane={pending_lane:?}",
+            );
+
+            assert_eq!(lanes.lanes[&1].reads.len(), before + 1);
+            assert!(lanes.lanes[&1].unsubmitted.is_empty());
+        }
     }
 
     #[test]
