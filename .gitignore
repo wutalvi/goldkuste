@@ -98,3 +98,6 @@ Desktop.ini
 /shader-replace-amd/
 *.dxil
 *.dxbc
+
+# Universal build artifacts
+/target-amd-x86-64-v3/
