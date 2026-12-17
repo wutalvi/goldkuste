@@ -16,11 +16,19 @@ impl CacheKey {
 
     /// The same key for callers that consume their conversion in memory.
     pub fn for_version(id: &str, version: u32, input: &[u8]) -> Self {
+        Self::for_version_parts(id, version, &[input])
+    }
+
+    /// Hash consecutive input slices without constructing a temporary buffer.
+    /// The resulting key is identical to hashing their concatenation.
+    pub fn for_version_parts(id: &str, version: u32, parts: &[&[u8]]) -> Self {
         let mut h = blake3::Hasher::new();
         h.update(id.as_bytes());
         h.update(&[0]);
         h.update(&version.to_le_bytes());
-        h.update(input);
+        for part in parts {
+            h.update(part);
+        }
         CacheKey(h.finalize())
     }
 
@@ -113,6 +121,47 @@ mod tests {
     use crate::Converter;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn segmented_hash_preserves_the_original_cache_key() {
+        for len in [0usize, 1, 63, 64, 65, 1023, 1024, 1025, 4096] {
+            let payload: Vec<u8> = (0..len)
+                .map(|i| (i * 13 + 7) as u8)
+                .collect();
+
+            let build = [0xA5u8; 32];
+            let rules = [0x7Bu8; 32];
+
+            for flags in [[0u8, 0], [1, 0], [0, 1], [1, 1]] {
+                let parts: [&[u8]; 5] = [
+                    &build,
+                    &flags[..1],
+                    &flags[1..],
+                    &rules,
+                    &payload,
+                ];
+
+                let input = parts.concat();
+
+                let mut legacy = blake3::Hasher::new();
+                legacy.update(b"shader.dxil");
+                legacy.update(&[0]);
+                legacy.update(&2u32.to_le_bytes());
+                legacy.update(&input);
+                let expected = legacy.finalize();
+
+                let segmented = CacheKey::for_version_parts(
+                    "shader.dxil", 2, &parts
+                );
+
+                assert_eq!(segmented.as_bytes(), expected.as_bytes());
+                assert_eq!(
+                    segmented,
+                    CacheKey::for_version("shader.dxil", 2, &input)
+                );
+            }
+        }
+    }
 
     /// Reverses its input, counting the runs; fails on an empty input.
     struct Reverse {

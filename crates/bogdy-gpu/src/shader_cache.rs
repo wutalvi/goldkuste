@@ -551,16 +551,15 @@ fn cache_key(
     container: &[u8],
 ) -> CacheKey {
     let _zone = bogdy_tracy::zone!("cache: look up");
-    let input = [
+    // Goldkuste B2-06C: hash shader inputs directly without copying them.
+    // Version 2 and the original byte order are unchanged.
+    CacheKey::for_version_parts(id, 2, &[
         &build[..],
         &[u8::from(wave32)],
         &[u8::from(diagnostics)],
         &rules[..],
         container,
-    ]
-    .concat();
-    // Version 2 distinguishes translations made for 32-lane hosts.
-    CacheKey::for_version(id, 2, &input)
+    ])
 }
 
 fn read_shader(path: &Path, key: &CacheKey) -> Option<HostShader> {
