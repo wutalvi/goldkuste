@@ -221,7 +221,7 @@ pub fn nv_arch(device: u32, name: &str) -> NvArch {
 
 /// The game's card's NVIDIA generation; `None` on every other card.
 pub fn nvidia_arch() -> Option<NvArch> {
-    card().filter(|c| c.vendor == NVIDIA).map(|c| nv_arch(c.device, &c.name))
+    card_ref().filter(|c| c.vendor == NVIDIA).map(|c| nv_arch(c.device, &c.name))
 }
 
 /// The NVIDIA driver's version (hundredths: 616.20 is 61620) of the host
@@ -254,16 +254,21 @@ pub(crate) fn nvidia_driver() -> Option<u32> {
 /// is made, else the card [`crate::adapter`] picks (asked quietly, once).
 /// `None` when no card is listed.
 pub fn card_vendor() -> Option<u32> {
-    card().map(|c| c.vendor)
+    card_ref().map(|c| c.vendor)
 }
 
 /// The card the game runs on ([`card_vendor`]'s).
 pub fn card() -> Option<Card> {
+    card_ref().cloned()
+}
+
+/// Goldkuste B2-09A: query the cached adapter without cloning its name.
+fn card_ref() -> Option<&'static Card> {
     if let Some(card) = DEVICE.get() {
-        return Some(card.clone());
+        return Some(card);
     }
     static PICKED: OnceLock<Option<Card>> = OnceLock::new();
-    PICKED.get_or_init(crate::adapter::quiet_card).clone()
+    PICKED.get_or_init(crate::adapter::quiet_card).as_ref()
 }
 
 /// The game runs on an NVIDIA card ([`card_vendor`]). False on AMD, Intel
