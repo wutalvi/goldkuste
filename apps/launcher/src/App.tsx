@@ -147,7 +147,7 @@ function App() {
               <span className="channel-dot" />
               DEVELOPMENT
             </div>
-            <strong>1.0.0 Alpha 1</strong>
+            <strong>1.0.0 Alpha 2</strong>
             <small>Developed by WUTAL</small>
           </div>
         </aside>

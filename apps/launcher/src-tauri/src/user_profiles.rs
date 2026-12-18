@@ -248,12 +248,18 @@ fn update_text(
     let current = snapshot(text)?;
 
     for (key, value) in changes {
-        if !current.values.contains_key(key)
-            || !allowed(key).is_some_and(|options| {
-                options.contains(&value.as_str())
-            })
-        {
-            return Err(format!("Unsupported setting: {key}"));
+        let options = allowed(key)
+            .ok_or_else(|| format!("Unsupported setting: {key:?}"))?;
+
+        if !current.values.contains_key(key) {
+            return Err(format!("Setting not present in profile: {key:?}"));
+        }
+
+        if !options.contains(&value.as_str()) {
+            return Err(format!(
+                "Invalid value for {key}: {value:?}. Allowed: {}",
+                options.join(", ")
+            ));
         }
     }
 
@@ -439,6 +445,53 @@ pub fn read_runtime_diagnostics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_modes_are_saved_correctly() {
+        let original = "resolution = 1920x1080\r\ndisplay_mode = fullscreen ; display\r\nunknown = keep\r\n";
+
+        for mode in ["default", "windowed", "borderless", "fullscreen"] {
+            let changes = BTreeMap::from([
+                ("display_mode".into(), mode.into())
+            ]);
+
+            let updated = update_text(original, &changes).unwrap();
+            let settings = snapshot(&updated).unwrap();
+
+            assert_eq!(settings.values["display_mode"], mode);
+            assert!(updated.contains("resolution = 1920x1080\r\n"));
+            assert!(updated.contains("unknown = keep\r\n"));
+            assert!(updated.contains(" ; display\r\n"));
+        }
+    }
+
+    #[test]
+    fn invalid_display_mode_is_reported() {
+        let changes = BTreeMap::from([
+            ("display_mode".into(), "invalid".into())
+        ]);
+
+        let error = update_text(
+            "display_mode = fullscreen\n",
+            &changes
+        ).unwrap_err();
+
+        assert!(error.contains("Invalid value for display_mode"));
+    }
+
+    #[test]
+    fn missing_display_mode_is_reported() {
+        let changes = BTreeMap::from([
+            ("display_mode".into(), "borderless".into())
+        ]);
+
+        let error = update_text(
+            "resolution = 1920x1080\n",
+            &changes
+        ).unwrap_err();
+
+        assert!(error.contains("Setting not present in profile"));
+    }
 
     #[test]
     fn updates_preserve_unrelated_settings() {

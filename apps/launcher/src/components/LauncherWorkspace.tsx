@@ -338,88 +338,38 @@ export default function LauncherWorkspace({
                                         disabled={locked}
                                         value={changes[key] ?? current}
                                         onChange={event => {
-                                            setChanges(previous => {
-                                                const next = {
-                                                    ...previous,
-                                                };
+                                            const chosen = available[
+                                                event.currentTarget.selectedIndex
+                                            ];
 
-                                                if (
-                                                    event.target.value
-                                                    === current
-                                                ) {
+                                            if (
+                                                typeof chosen !== "string" ||
+                                                (chosen !== current && !values.includes(chosen))
+                                            ) {
+                                                setMessage(
+                                                    `Invalid ${label}: ${JSON.stringify(chosen)}`
+                                                );
+                                                return;
+                                            }
+
+                                            setMessage("");
+
+                                            setChanges(previous => {
+                                                const next = { ...previous };
+
+                                                if (chosen === current) {
                                                     delete next[key];
                                                 } else {
-                                                    next[key] =
-                                                        event.target.value;
+                                                    next[key] = chosen;
                                                 }
 
                                                 return next;
                                             });
                                         }}
                                     >
-                                        {available.map(value => (
-                                            <option key={({
-    "default": "Engine default",
-    "native": "Native",
-    "fsr": "AMD FSR",
-    "on": "Enabled",
-    "off": "Disabled",
-    "series-s": "Series S",
-    "series-x": "Series X",
-    "fullscreen": "Fullscreen",
-    "borderless": "Borderless",
-    "windowed": "Windowed",
-    "quality": "Quality",
-    "balanced": "Balanced",
-    "performance": "Performance",
-    "ultra quality": "Ultra Quality",
-    "ultra performance": "Ultra Performance",
-    "full": "Full quality",
-    "title": "Game default",
-    "unlimited": "Unlimited",
-} as Record<string, string>)[value]
-    ?? value.replace(/^(\d+)x(\d+)$/, "$1 × $2")} value={({
-    "default": "Engine default",
-    "native": "Native",
-    "fsr": "AMD FSR",
-    "on": "Enabled",
-    "off": "Disabled",
-    "series-s": "Series S",
-    "series-x": "Series X",
-    "fullscreen": "Fullscreen",
-    "borderless": "Borderless",
-    "windowed": "Windowed",
-    "quality": "Quality",
-    "balanced": "Balanced",
-    "performance": "Performance",
-    "ultra quality": "Ultra Quality",
-    "ultra performance": "Ultra Performance",
-    "full": "Full quality",
-    "title": "Game default",
-    "unlimited": "Unlimited",
-} as Record<string, string>)[value]
-    ?? value.replace(/^(\d+)x(\d+)$/, "$1 × $2")}>
-                                                {({
-    "default": "Engine default",
-    "native": "Native",
-    "fsr": "AMD FSR",
-    "on": "Enabled",
-    "off": "Disabled",
-    "series-s": "Series S",
-    "series-x": "Series X",
-    "fullscreen": "Fullscreen",
-    "borderless": "Borderless",
-    "windowed": "Windowed",
-    "quality": "Quality",
-    "balanced": "Balanced",
-    "performance": "Performance",
-    "ultra quality": "Ultra Quality",
-    "ultra performance": "Ultra Performance",
-    "full": "Full quality",
-    "title": "Game default",
-    "unlimited": "Unlimited",
-} as Record<string, string>)[value]
-    ?? value.replace(/^(\d+)x(\d+)$/, "$1 × $2")}
+                                        {available.map(option => (
+                                            <option key={option} value={option}>
+                                                {option}
                                             </option>
                                         ))}
                                     </select>
