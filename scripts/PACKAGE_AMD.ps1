@@ -41,7 +41,7 @@ $pinned = [ordered]@{
 }
 
 function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
-$playerScripts = 'Start-Goldkuste.ps1', 'PLAY_AMD.ps1', 'PREPARE_AMD.ps1', 'ENV_AMD.ps1', 'engine-switches.txt', 'CHECK_DEPS_AMD.ps1', 'START_PACKAGE.cmd'
+$playerScripts = 'Start-Goldkuste.ps1', 'PLAY_AMD.ps1', 'PREPARE_AMD.ps1', 'ENV_AMD.ps1', 'engine-switches.txt', 'CHECK_DEPS_AMD.ps1', 'START_PACKAGE.cmd', 'Get-GoldkusteDirectStorage.ps1', 'Get-GoldkusteFrameTime.ps1', 'Get-GoldkusteRuntimeEvidence.ps1', 'Get-GoldkusteTelemetry.ps1', 'Get-GoldkusteVRAM.ps1'
 $notShipped = 'd3d12SDKLayers.dll', 'd3dconfig.exe', 'publish-mirror.ps1', 'build-release.ps1', 'bogdy-setup.nsi', 'BUILD_AMD.ps1', 'PACKAGE_AMD.ps1', 'PACKAGE_RELEASE_AMD.ps1', 'check.ps1'
 function Assert-File([string]$Path) { if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing: $Path" } }
 
@@ -69,7 +69,7 @@ New-Item -ItemType Directory -Force (Join-Path $package 'scripts'), (Join-Path $
 Copy-Item -LiteralPath $exe, $info -Destination $package
 
 # Goldkuste distribution resources.
-foreach ($name in 'VIctoryBogdy.pdb', 'SHA256.txt') {
+foreach ($name in @('SHA256.txt')) {
     $from = Join-Path $Artifact $name
     Assert-File $from
     Copy-Item -LiteralPath $from -Destination $package
@@ -82,6 +82,7 @@ Copy-Item -LiteralPath $bindings -Destination $package
 $changelog = Join-Path $root 'CHANGELOG.md'
 Assert-File $changelog
 Copy-Item -LiteralPath $changelog -Destination $package
+Copy-Item -LiteralPath (Join-Path $root 'docs\Goldkuste-2.7.0-Integrated-Attribution.md') -Destination $package
 foreach ($set in $shaderSets) { Copy-Item -LiteralPath (Join-Path $Artifact $set) -Destination (Join-Path $package $set) -Recurse }
 Copy-Item -LiteralPath $Sdl3Dll -Destination (Join-Path $package 'SDL3.dll')
 Copy-Item -LiteralPath $Sdl3License -Destination (Join-Path $package 'SDL3-LICENSE.txt')
@@ -125,7 +126,7 @@ if ($MenuDirectory) {
 }
 # Checks: nothing that must not ship, and every licence file THIRD-PARTY.txt names is in the package.
 $files = @(Get-ChildItem -LiteralPath $package -Recurse -File)
-$banned = $files | Where-Object { $_.Name -in $notShipped -or $_.FullName -match '\\scripts\\tests\\' }
+$banned = $files | Where-Object { $_.Name -in $notShipped -or $_.Extension -eq '.pdb' -or $_.FullName -match '\\scripts\\tests\\' }
 if ($banned) { throw "Must not ship: $(($banned | ForEach-Object Name) -join ', ')" }
 if ($files.Count -gt $MaxFiles) { throw "$($files.Count) files in the package (more than -MaxFiles $MaxFiles)" }
 $thirdParty = Get-Content -LiteralPath (Join-Path $package 'licenses\THIRD-PARTY.txt') -Raw
