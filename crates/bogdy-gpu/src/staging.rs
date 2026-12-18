@@ -267,7 +267,7 @@ pub(crate) struct Want {
 
 impl Want {
     fn bytes(&self) -> u64 {
-        if self.own { self.len } else { ARENA }
+        if self.own { self.len } else { self.arena_bytes }
     }
 
     /// A close must capture the bytes now, before the caller reuses them.
@@ -354,6 +354,47 @@ mod tests {
         assert_eq!(super::parse_idle_ms(Some("5")), 1_000);
         assert!(!usage.expired(12, 100 + IDLE_MS - 1));
         assert!(usage.expired(12, 100 + IDLE_MS));
+    }
+
+    #[test]
+    fn standard_arena_requests_configured_capacity() {
+        let mut staging = Staging::new("standard", |_, _| {});
+        let Err(want) = staging.cut(4096) else {
+            panic!("empty staging needs backing");
+        };
+        assert!(!want.own);
+        assert_eq!(want.bytes(), ARENA);
+    }
+
+    #[test]
+    fn writer_arena_requests_configured_capacity() {
+        let mut staging = Staging::new("writer", |_, _| {}).for_writer();
+        let Err(want) = staging.cut(4096) else {
+            panic!("empty staging needs backing");
+        };
+        assert!(!want.own);
+        assert_eq!(want.bytes(), ARENA_PIECE_MOST);
+    }
+
+    #[test]
+    fn writer_arena_requests_capacity_for_maximum_piece() {
+        let mut staging = Staging::new("writer", |_, _| {}).for_writer();
+        let Err(want) = staging.cut(ARENA_PIECE_MOST) else {
+            panic!("empty staging needs backing");
+        };
+        assert!(!want.own);
+        assert_eq!(want.bytes(), ARENA_PIECE_MOST);
+    }
+
+    #[test]
+    fn dedicated_upload_preserves_exact_requested_size() {
+        let mut staging = Staging::new("writer", |_, _| {}).for_writer();
+        let len = ARENA_PIECE_MOST + 1;
+        let Err(want) = staging.cut(len) else {
+            panic!("large upload needs dedicated backing");
+        };
+        assert!(want.own);
+        assert_eq!(want.bytes(), len);
     }
 
     #[test]

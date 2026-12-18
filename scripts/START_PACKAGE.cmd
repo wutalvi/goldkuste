@@ -59,12 +59,12 @@ if "%LANG_%"=="es" echo Guardado en game-folder.txt (borralo para elegir otra ca
 if "%LANG_%"=="en" echo Saved in game-folder.txt (delete it to choose another folder).
 
 :play
-pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\scripts\PLAY_AMD.ps1" -GameDirectory "%GAMEDIR%"
+pwsh.exe -NoProfile -File "%ROOT%\scripts\Start-Goldkuste.ps1" -GameDirectory "%GAMEDIR%"
 set "CODE=%ERRORLEVEL%"
 if "%CODE%"=="0" goto end
 echo.
-if "%LANG_%"=="es" echo El juego termino con el codigo %CODE%. Los registros estan en %LOCALAPPDATA%\VIctoryBogdy\amd-preload-v1\logs
-if "%LANG_%"=="en" echo The game ended with code %CODE%. The logs are in %LOCALAPPDATA%\VIctoryBogdy\amd-preload-v1\logs
+if "%LANG_%"=="es" echo El juego termino con el codigo %CODE%. Los registros estan en %LOCALAPPDATA%\Goldkuste\2.7.0-Alpha1\logs
+if "%LANG_%"=="en" echo The game ended with code %CODE%. The logs are in %LOCALAPPDATA%\Goldkuste\2.7.0-Alpha1\logs
 pause
 goto end
 
@@ -72,7 +72,11 @@ goto end
 set "GAMEDIR="
 if exist "%FOLDER_FILE%" set /p GAMEDIR=<"%FOLDER_FILE%"
 if defined GAMEDIR set "VICTORY_GAME_DIR=%GAMEDIR%"
-pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\scripts\PREPARE_AMD.ps1"
+set "GK_HOME=%LOCALAPPDATA%\Goldkuste\2.7.0-Alpha1"
+if not defined GAMEDIR if exist "%GK_HOME%\game-folder.txt" set /p GAMEDIR=<"%GK_HOME%\game-folder.txt"
+if not defined GAMEDIR goto no_folder
+if not exist "%GAMEDIR%\game_scarlett_master.exe" goto no_folder
+pwsh.exe -NoProfile -File "%ROOT%\scripts\Start-Goldkuste.ps1" -GameDirectory "%GAMEDIR%" -PrepareOnly
 set "CODE=%ERRORLEVEL%"
 pause
 goto end

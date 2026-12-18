@@ -41,7 +41,7 @@ $pinned = [ordered]@{
 }
 
 function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
-$playerScripts = 'PLAY_AMD.ps1', 'PREPARE_AMD.ps1', 'ENV_AMD.ps1', 'engine-switches.txt', 'CHECK_DEPS_AMD.ps1', 'START_PACKAGE.cmd'
+$playerScripts = 'Start-Goldkuste.ps1', 'PLAY_AMD.ps1', 'PREPARE_AMD.ps1', 'ENV_AMD.ps1', 'engine-switches.txt', 'CHECK_DEPS_AMD.ps1', 'START_PACKAGE.cmd'
 $notShipped = 'd3d12SDKLayers.dll', 'd3dconfig.exe', 'publish-mirror.ps1', 'build-release.ps1', 'bogdy-setup.nsi', 'BUILD_AMD.ps1', 'PACKAGE_AMD.ps1', 'PACKAGE_RELEASE_AMD.ps1', 'check.ps1'
 function Assert-File([string]$Path) { if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing: $Path" } }
 
@@ -67,6 +67,21 @@ if (Test-Path -LiteralPath $package) {
 New-Item -ItemType Directory -Force (Join-Path $package 'scripts'), (Join-Path $package 'D3D12'), (Join-Path $package 'fsr'), (Join-Path $package 'xess') | Out-Null
 
 Copy-Item -LiteralPath $exe, $info -Destination $package
+
+# Goldkuste distribution resources.
+foreach ($name in 'VIctoryBogdy.pdb', 'SHA256.txt') {
+    $from = Join-Path $Artifact $name
+    Assert-File $from
+    Copy-Item -LiteralPath $from -Destination $package
+}
+
+$bindings = Join-Path $RuntimeDlls 'bindings.ini'
+Assert-File $bindings
+Copy-Item -LiteralPath $bindings -Destination $package
+
+$changelog = Join-Path $root 'CHANGELOG.md'
+Assert-File $changelog
+Copy-Item -LiteralPath $changelog -Destination $package
 foreach ($set in $shaderSets) { Copy-Item -LiteralPath (Join-Path $Artifact $set) -Destination (Join-Path $package $set) -Recurse }
 Copy-Item -LiteralPath $Sdl3Dll -Destination (Join-Path $package 'SDL3.dll')
 Copy-Item -LiteralPath $Sdl3License -Destination (Join-Path $package 'SDL3-LICENSE.txt')
@@ -119,7 +134,12 @@ foreach ($m in [regex]::Matches($thirdParty, '[A-Za-z0-9.-]+-(?:LICENSE|license|
     if (!(Test-Path -LiteralPath (Join-Path $package "licenses\$($m.Value)"))) { throw "THIRD-PARTY.txt names licenses\$($m.Value), not in the package" }
 }
 Write-Output "FILES=$($files.Count)"
-$zipName = "victory-bogdy-v$Version-windows-x64-$($build.cpuTarget).zip"
+$edition = switch ($build.cpuTarget) {
+    'znver5' { 'Zen5' }
+    'x86-64-v3' { 'Universal' }
+    default { throw "Unsupported Goldkuste target: $($build.cpuTarget)" }
+}
+$zipName = "Goldkuste-$Version-Windows-$edition.zip"
 $zip = Join-Path $OutDirectory $zipName
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem

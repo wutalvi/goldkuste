@@ -1,5 +1,44 @@
 # Changelog
 
+## [2.7.0-Alpha1] - 2026-12-18
+
+### Memory Management
+
+- FIX-003: Corrected staging arena allocation accounting.
+- Writer arenas now request their configured 4 MiB capacity.
+- Preserved standard 16 MiB arenas and dedicated allocations.
+- Added staging allocation regression tests.
+
+### Synchronization
+
+- FIX-004: Wait for all active writer shards.
+- Preserved generation isolation and global writer tracking.
+- Added regression coverage for 8 and 32 writer queues.
+
+### Build and Distribution
+
+- Corrected Rust workspace membership.
+- Isolated the Tauri launcher workspace.
+- Built Zen5 and Universal engine editions.
+- Verified engine SHA256 integrity.
+- Verified all eight pinned runtime libraries.
+- Preserved debugging symbols and original input bindings.
+
+### Runtime
+
+- Introduced an isolated 2.7.0-Alpha1 runtime profile.
+- Unified initial environment configuration for play and preparation.
+- Preserved previous-version data through copy-based migration.
+
+### Validation Status
+
+- Targeted staging and heapfeed regression tests passed.
+- Zen5 and Universal builds passed.
+- Gameplay and performance validation pending.
+- No FPS improvements claimed before comparative testing.
+
+---
+
 ## [2.6.6] - 2026-12-18
 
 ### Rendering Stability

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*"]
+members = ["crates/*", "apps/bogdy"]
+exclude = ["apps/launcher/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

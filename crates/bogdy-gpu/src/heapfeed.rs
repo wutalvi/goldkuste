@@ -1998,12 +1998,21 @@ impl WriterWaiters {
 /// With the locks released: waits until every writer of `generation` has
 /// finished copying its bytes into upload memory.
 fn writers_done(generation: usize) {
-    let active_shards = &SHARD_WRITING[..SHARDS_MADE.min(MAX_SHARDS)];
+    writers_done_for(generation, &SHARD_WRITING[..shards().len()]);
+}
+
+fn writers_pending(
+    generation: usize,
+    global: &[AtomicUsize; 2],
+    active_shards: &[ShardWriting],
+) -> bool {
+    global[generation].load(Ordering::Acquire) != 0
+        || active_shards.iter().any(|w| w.0[generation].load(Ordering::Acquire) != 0)
+}
+
+fn writers_done_for(generation: usize, active_shards: &[ShardWriting]) {
     let mut spins = 0u32;
-    let busy = || {
-        WRITING[generation].load(Ordering::Acquire) != 0
-            || active_shards.iter().any(|w| w.0[generation].load(Ordering::Acquire) != 0)
-    };
+    let busy = || writers_pending(generation, &WRITING, active_shards);
     let mut since = None;
     while busy() {
         spins += 1;
@@ -4861,8 +4870,84 @@ mod tests {
     }
 
     #[test]
+    fn writer_pending_checks_every_active_shard() {
+        let global = [const { AtomicUsize::new(0) }; 2];
+        let shards: [ShardWriting; MAX_SHARDS] =
+            std::array::from_fn(|_| {
+                ShardWriting([const { AtomicUsize::new(0) }; 2])
+            });
+
+        for count in [SHARDS_MADE, MAX_SHARDS] {
+            for index in 0..count {
+                shards[index].0[0].store(1, Ordering::Release);
+                assert!(writers_pending(0, &global, &shards[..count]));
+                shards[index].0[0].store(0, Ordering::Release);
+                assert!(!writers_pending(0, &global, &shards[..count]));
+            }
+        }
+    }
+
+    #[test]
+    fn writer_pending_detects_last_shard() {
+        let global = [const { AtomicUsize::new(0) }; 2];
+        let shards: [ShardWriting; MAX_SHARDS] =
+            std::array::from_fn(|_| {
+                ShardWriting([const { AtomicUsize::new(0) }; 2])
+            });
+
+        shards[MAX_SHARDS - 1].0[0].store(1, Ordering::Release);
+
+        assert!(!writers_pending(0, &global, &shards[..SHARDS_MADE]));
+        assert!(writers_pending(0, &global, &shards));
+
+        shards[MAX_SHARDS - 1].0[0].store(0, Ordering::Release);
+        assert!(!writers_pending(0, &global, &shards));
+    }
+
+    #[test]
+    fn writer_pending_isolates_generations() {
+        let global = [const { AtomicUsize::new(0) }; 2];
+        let shards: [ShardWriting; MAX_SHARDS] =
+            std::array::from_fn(|_| {
+                ShardWriting([const { AtomicUsize::new(0) }; 2])
+            });
+
+        for generation in 0..2 {
+            let other = generation ^ 1;
+
+            shards[MAX_SHARDS - 1].0[generation]
+                .store(1, Ordering::Release);
+
+            assert!(writers_pending(generation, &global, &shards));
+            assert!(!writers_pending(other, &global, &shards));
+
+            shards[MAX_SHARDS - 1].0[generation]
+                .store(0, Ordering::Release);
+        }
+    }
+
+    #[test]
+    fn writer_pending_preserves_global_counter() {
+        let global = [const { AtomicUsize::new(0) }; 2];
+
+        for generation in 0..2 {
+            global[generation].store(1, Ordering::Release);
+
+            assert!(writers_pending(generation, &global, &[]));
+            assert!(!writers_pending(generation ^ 1, &global, &[]));
+
+            global[generation].store(0, Ordering::Release);
+            assert!(!writers_pending(generation, &global, &[]));
+        }
+    }
+
+    #[test]
     fn every_copy_taken_has_its_bytes_once_writers_done_returns() {
-        const WRITERS: usize = 6;
+        verify_writer_copy_integrity::<8>();
+        verify_writer_copy_integrity::<32>();
+    }
+
+    fn verify_writer_copy_integrity<const WRITERS: usize>() {
         const EACH: usize = 400;
         const LEN: usize = 16 * 1024;
         struct Taken {
@@ -4904,7 +4989,7 @@ mod tests {
                         let taken: Vec<Taken> = held.iter_mut().flat_map(|q| std::mem::take(&mut **q)).collect();
                         (taken, generation)
                     };
-                    writers_done(generation);
+                    writers_done_for(generation, &SHARD_WRITING[..WRITERS]);
                     for c in &taken {
                         // SAFETY: an upload of `LEN` bytes, kept for the test.
                         let bytes = unsafe { std::slice::from_raw_parts(c.dst as *const u8, LEN) };
