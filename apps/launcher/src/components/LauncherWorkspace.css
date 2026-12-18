@@ -1,0 +1,120 @@
+.lw-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.lw-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.lw-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 16px;
+}
+
+.lw-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.lw-field label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.lw-field select {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid rgba(255,255,255,.13);
+    background: #171929;
+    color: #f3f4fa;
+    border-radius: 6px;
+    font: inherit;
+    outline-offset: 3px;
+}
+
+.lw-field select:focus-visible,
+.lw-button:focus-visible {
+    outline: 2px solid currentColor;
+}
+
+.lw-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 16px;
+    border: 1px solid rgba(255,255,255,.09);
+    border-radius: 8px;
+    background: rgba(255,255,255,.025);
+}
+
+.lw-toggle span,
+.lw-log {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.lw-toggle input {
+    width: 19px;
+    height: 19px;
+    cursor: pointer;
+}
+
+.lw-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    align-self: flex-start;
+    padding: 10px 14px;
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 6px;
+    background: rgba(255,255,255,.06);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.lw-primary {
+    background: rgba(255,255,255,.11);
+}
+
+.lw-button:disabled,
+.lw-field select:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.lw-message,
+.lw-note {
+    padding: 12px;
+    border-radius: 6px;
+    background: rgba(255,255,255,.045);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.lw-path {
+    overflow-wrap: anywhere;
+    opacity: .7;
+}
+
+.lw-log pre {
+    max-height: 340px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    line-height: 1.6;
+    padding: 14px;
+    border-radius: 6px;
+    background: rgba(0,0,0,.25);
+}

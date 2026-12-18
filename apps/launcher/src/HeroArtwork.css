@@ -1,0 +1,54 @@
+/* Goldkuste cinematic artwork */
+
+.hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: 290px;
+
+    background-image:
+        linear-gradient(
+            90deg,
+            rgba(13, 13, 18, 0.94) 0%,
+            rgba(13, 13, 18, 0.72) 25%,
+            rgba(13, 13, 18, 0.20) 55%,
+            transparent 80%
+        ),
+        url("./assets/branding/goldkuste-hero.webp");
+
+    background-size: cover;
+    background-position: center 35%;
+    background-repeat: no-repeat;
+
+    border: 1px solid var(--neon-line);
+    border-radius: var(--neon-radius);
+}
+
+.hero-sun,
+.skyline {
+    display: none !important;
+}
+
+.hero-content {
+    position: relative;
+    z-index: 1;
+}
+
+.hero-wordmark {
+    width: 240px;
+    height: 145px;
+    object-fit: contain;
+    object-position: left center;
+}
+
+.hero-kicker,
+.hero p,
+.engine-version {
+    color: var(--neon-ivory);
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.play-button {
+    background: var(--neon-accent);
+    border-radius: var(--neon-radius);
+}

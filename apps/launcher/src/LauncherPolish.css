@@ -1,0 +1,433 @@
+/* Goldkuste Launcher - Compact visual system */
+
+.launcher .content {
+    padding: 22px 26px;
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: #86507c transparent;
+}
+
+.launcher .content::-webkit-scrollbar {
+    width: 5px;
+}
+
+.launcher .content::-webkit-scrollbar-thumb {
+    background: #86507c;
+    border-radius: 8px;
+}
+
+.launcher .page-heading {
+    margin-bottom: 20px;
+    min-height: 36px;
+}
+
+.launcher .page-heading h1 {
+    margin: 0;
+    font-size: 25px;
+    letter-spacing: 1.5px;
+}
+
+/* Navigation */
+
+.launcher .sidebar {
+    padding-top: 20px;
+}
+
+.launcher .nav-item {
+    min-height: 39px;
+    height: auto;
+    margin-bottom: 3px;
+    border-radius: 5px;
+}
+
+.launcher .nav-item.active {
+    border-color: transparent;
+    box-shadow: inset 3px 0 0 #ff956b;
+    background: rgba(209, 94, 182, .12);
+}
+
+.launcher .nav-item:focus-visible {
+    outline: 1px solid #ff956b;
+    outline-offset: 2px;
+}
+
+/* Overview */
+
+.launcher .hero {
+    height: 255px;
+    min-height: 255px;
+    padding: 24px;
+    overflow: hidden;
+}
+
+.launcher .hero-content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 16px;
+    min-height: 100%;
+    padding: 0;
+    margin: 0;
+}
+
+.launcher .hero-wordmark {
+    width: 140px;
+    height: auto;
+    max-height: 95px;
+    object-fit: contain;
+    object-position: left center;
+    margin: 0;
+}
+
+.launcher .hero-content p {
+    margin: 0;
+    font-size: 13px;
+}
+
+.launcher .hero-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 0;
+}
+
+.launcher .play-button {
+    min-height: 41px;
+    padding: 10px 20px;
+    font-size: 12px;
+}
+
+.launcher .engine-version {
+    font-size: 11px;
+}
+
+.launcher .section-heading {
+    margin: 18px 0 10px;
+}
+
+.launcher .hardware-grid {
+    gap: 10px;
+}
+
+.launcher .hardware-card {
+    padding: 13px 15px;
+    min-height: 84px;
+}
+
+.launcher .hardware-label {
+    margin-bottom: 6px;
+    font-size: 10px;
+}
+
+.launcher .hardware-card > strong {
+    font-size: 14px;
+}
+
+.launcher .hardware-card > small {
+    font-size: 11px;
+}
+
+.launcher .status-panel {
+    margin-top: 12px;
+    padding: 12px 15px;
+}
+
+/* Consistent workspace panels */
+
+.launcher .module-panel,
+.launcher .gf-panel {
+    padding: 20px;
+    border-radius: 7px;
+}
+
+.launcher .lw-panel {
+    gap: 16px;
+}
+
+.launcher .lw-header {
+    align-items: center;
+}
+
+.launcher .lw-header p {
+    margin: 0;
+    font-size: 13px;
+}
+
+.launcher .lw-grid {
+    grid-template-columns: repeat(
+        auto-fit,
+        minmax(175px, 1fr)
+    );
+    gap: 13px;
+}
+
+.launcher .lw-field {
+    gap: 6px;
+}
+
+.launcher .lw-field label {
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.launcher .lw-field select {
+    min-height: 38px;
+    padding: 8px 10px;
+    font-size: 13px;
+    background: #161924;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.launcher .lw-field select option {
+    background: #161924;
+    color: #f0eef5;
+}
+
+.launcher .lw-button {
+    min-height: 37px;
+    padding: 8px 13px;
+    font-size: 12px;
+}
+
+.launcher .lw-primary:not(:disabled) {
+    background: linear-gradient(110deg, #ffae72, #f466b1);
+    color: #17121c;
+    border-color: transparent;
+    font-weight: 600;
+}
+
+.launcher .lw-primary:disabled {
+    background: rgba(255,255,255,.035);
+}
+
+.launcher .lw-profile-location {
+    font-size: 11px;
+    color: #9495a6;
+}
+
+.launcher .lw-profile-location summary {
+    cursor: pointer;
+    width: fit-content;
+}
+
+.launcher .lw-profile-location[open] {
+    display: grid;
+    gap: 5px;
+}
+
+/* Game files */
+
+.launcher .game-files {
+    gap: 13px;
+}
+
+.launcher .gf-panel h2 {
+    margin: 0 0 14px;
+    font-size: 16px;
+}
+
+.launcher .gf-directory {
+    margin-bottom: 13px;
+}
+
+.launcher .gf-directory:last-child {
+    margin-bottom: 0;
+}
+
+.launcher .gf-path-row input {
+    min-width: 0;
+    font-size: 12px;
+}
+
+.launcher .gf-actions {
+    gap: 9px;
+    margin-top: 12px;
+}
+
+.launcher .gf-actions button {
+    min-height: 36px;
+    font-size: 12px;
+}
+
+.launcher .gk-advanced-checks > summary {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+    user-select: none;
+}
+
+.launcher .gk-advanced-content {
+    display: grid;
+    gap: 12px;
+    margin-top: 15px;
+}
+
+.launcher .gk-advanced-content > * {
+    margin: 0;
+}
+
+/* Window scaling */
+
+@media (max-width: 1000px) {
+    .launcher .content {
+        padding: 18px 20px;
+    }
+
+    .launcher .hero {
+        min-height: 230px;
+        height: 230px;
+    }
+
+    .launcher .lw-grid {
+        grid-template-columns: repeat(
+            auto-fit,
+            minmax(150px, 1fr)
+        );
+    }
+}
+
+@media (max-height: 760px) {
+    .launcher .hero {
+        min-height: 220px;
+        height: 220px;
+    }
+
+    .launcher .hero-content {
+        gap: 12px;
+    }
+
+    .launcher .hardware-card {
+        min-height: 76px;
+        padding: 11px 14px;
+    }
+
+    .launcher .page-heading {
+        margin-bottom: 16px;
+    }
+}
+
+
+/* Engine update notification */
+
+.gk-update-banner {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 13px 15px;
+    margin-top: 12px;
+    border: 1px solid rgba(255, 158, 111, .24);
+    background: linear-gradient(
+        105deg,
+        rgba(255, 158, 111, .07),
+        rgba(234, 103, 180, .04)
+    );
+    border-radius: 6px;
+}
+
+.gk-update-icon {
+    display: grid;
+    place-items: center;
+    width: 35px;
+    height: 35px;
+    color: #ff9a74;
+    flex-shrink: 0;
+}
+
+.gk-update-description {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 5px;
+    min-width: 0;
+}
+
+.gk-update-description strong {
+    color: #f2ecf6;
+    font-size: 13px;
+}
+
+.gk-update-description small {
+    color: #a7a5b4;
+    font-size: 11px;
+}
+
+.gk-update-action {
+    padding: 9px 13px;
+    border: 1px solid rgba(255, 159, 113, .2);
+    background: rgba(255, 159, 113, .08);
+    border-radius: 5px;
+    color: #ff9a74;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.gk-update-action:hover:not(:disabled) {
+    background: rgba(255, 159, 113, .15);
+}
+
+.gk-update-action:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+
+.gk-update-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px 16px;
+    margin-top: 12px;
+    background: #151927;
+    border: 1px solid rgba(255,255,255,.09);
+    border-radius: 6px;
+}
+
+.gk-update-progress-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+}
+
+.gk-update-progress-heading span {
+    color: #ff9a74;
+    font-variant-numeric: tabular-nums;
+}
+
+.gk-update-progress progress {
+    width: 100%;
+    height: 6px;
+    border: none;
+    border-radius: 5px;
+    overflow: hidden;
+    background: #252837;
+}
+
+.gk-update-progress progress::-webkit-progress-bar {
+    background: #252837;
+}
+
+.gk-update-progress progress::-webkit-progress-value {
+    background: linear-gradient(90deg, #ffae72, #f466b1);
+    border-radius: 5px;
+}
+
+.gk-update-progress small {
+    color: #a7a5b4;
+    font-size: 11px;
+}
+
+.gk-update-error {
+    color: #ff8792;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.gk-update-progress button {
+    align-self: flex-start;
+}

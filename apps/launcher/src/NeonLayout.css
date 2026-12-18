@@ -1,0 +1,227 @@
+/* Native Goldkuste visual identity */
+
+:root {
+    font-family: var(--font-text);
+    color: var(--neon-ivory);
+    background: var(--neon-ground);
+}
+
+.launcher {
+    border-color: var(--neon-line);
+}
+
+.titlebar {
+    position: relative;
+    background: var(--neon-ground);
+    border-color: var(--neon-line);
+}
+
+.titlebar::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--neon-sunset);
+    pointer-events: none;
+}
+
+.wordmark {
+    font-family: var(--font-display);
+    color: var(--neon-ivory);
+}
+
+.brand-mark {
+    background: var(--neon-accent);
+    color: var(--neon-ground);
+    border-radius: var(--neon-radius);
+}
+
+.title-divider {
+    background: var(--neon-line);
+}
+
+.title-label,
+.nav-heading,
+.sidebar-footer small,
+.eyebrow {
+    color: var(--neon-dim);
+}
+
+.window-actions button {
+    color: var(--neon-text);
+}
+
+.window-actions button:hover {
+    background: var(--neon-card-lift);
+}
+
+.window-actions .close:hover {
+    background: var(--neon-red);
+    color: var(--neon-ground);
+}
+
+.sidebar {
+    background: var(--neon-side);
+    border-color: var(--neon-line);
+}
+
+.nav-item {
+    height: 40px;
+    border-radius: var(--neon-radius);
+    color: var(--neon-text);
+}
+
+.nav-item:hover {
+    background: var(--neon-card);
+    color: var(--neon-ivory);
+}
+
+.nav-item.active {
+    background: var(--neon-card-lift);
+    color: var(--neon-gold);
+    font-weight: 700;
+}
+
+.nav-item.active::before {
+    width: 3px;
+    height: 28px;
+    background: linear-gradient(
+        180deg,
+        var(--neon-gold),
+        var(--neon-pink)
+    );
+}
+
+.nav-item.active svg {
+    color: var(--neon-gold);
+}
+
+.sidebar-footer {
+    border-color: var(--neon-line);
+}
+
+.channel {
+    color: var(--neon-amber);
+}
+
+.channel-dot {
+    background: var(--neon-amber);
+}
+
+.content {
+    background: var(--neon-ground);
+}
+
+h1, h2, h3 {
+    font-family: var(--font-display);
+}
+
+h1 {
+    text-transform: uppercase;
+    letter-spacing: 2px;
+}
+
+.build-label {
+    color: var(--neon-gold);
+    background: var(--neon-card);
+    border-color: var(--neon-line);
+}
+
+.hero {
+    border-radius: var(--neon-radius);
+    border-color: var(--neon-line);
+    background: linear-gradient(
+        110deg,
+        var(--neon-ground-top),
+        var(--neon-card-lift) 40%,
+        #9B59D0 72%,
+        #FF9854
+    );
+}
+
+.hero-sun {
+    background: linear-gradient(#FFD29D, #FF9854);
+    box-shadow: none;
+}
+
+.skyline span {
+    background: var(--neon-ground);
+}
+
+.hero h2 {
+    color: var(--neon-ivory);
+    font-family: var(--font-display);
+    letter-spacing: 3px;
+}
+
+.hero-kicker,
+.hero p,
+.engine-version {
+    color: var(--neon-ivory);
+}
+
+.play-button {
+    background: var(--neon-accent);
+    color: var(--neon-ground);
+    border-radius: var(--neon-radius);
+}
+
+.hardware-card,
+.status-panel,
+.module-panel {
+    background: var(--neon-card);
+    border: 1px solid var(--neon-line);
+    border-radius: var(--neon-radius);
+}
+
+.hardware-label {
+    color: var(--neon-text);
+}
+
+.hardware-label svg {
+    color: var(--neon-gold);
+}
+
+.hardware-card strong {
+    color: var(--neon-ivory);
+}
+
+.hardware-card small,
+.section-heading span,
+.status-panel p {
+    color: var(--neon-dim);
+}
+
+.status-icon,
+.module-status {
+    color: var(--neon-amber);
+}
+
+.module-panel p {
+    color: var(--neon-text);
+}
+
+.icon-button {
+    color: var(--neon-cyan);
+}
+
+.icon-button:hover {
+    background: var(--neon-card-lift);
+}
+
+.error {
+    color: var(--neon-red);
+}
+
+button:focus-visible {
+    outline-color: var(--neon-gold);
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(
+        var(--neon-pink),
+        var(--neon-violet)
+    );
+}

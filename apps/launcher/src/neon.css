@@ -1,0 +1,35 @@
+/* Goldkuste Neon Design System */
+/* Generated from bogdy-gpu/src/overlay/theme.rs */
+:root {
+  --neon-ground: #0D0D12;
+  --neon-ground-top: #151B36;
+  --neon-side: #11121B;
+  --neon-card: #151B2D;
+  --neon-card-lift: #2A1831;
+  --neon-line: #352A47;
+  --neon-ivory: #ECEEF2;
+  --neon-text: #C8CAD0;
+  --neon-dim: #92929C;
+  --neon-gold: #FF9854;
+  --neon-pink: #FF69B4;
+  --neon-cyan: #48D9E8;
+  --neon-violet: #AF78E1;
+  --neon-mint: #00C9B7;
+  --neon-amber: #FF9854;
+  --neon-red: #FF7E79;
+  --neon-pool-bind: #00C9B7;
+  --neon-pool-frame-gen: #FF69B4;
+  --neon-pool-sharpen: #48D9E8;
+  --neon-pool-ray-reconstruction: #9B59D0;
+  --neon-pool-upload: #FF9854;
+  --neon-pool-read-back: #FFD29D;
+  --neon-pool-diagnostics: #FF7E79;
+  --neon-pool-alias: #E83E8C;
+  --neon-pool-free: #512B81;
+  --neon-sunset: linear-gradient(90deg, #FFD29D, #FF9854, #FF69B4, #E83E8C, #9B59D0);
+  --neon-accent: linear-gradient(90deg, var(--neon-gold), var(--neon-pink));
+  --font-display: "Bahnschrift", "Segoe UI", Tahoma, sans-serif;
+  --font-text: "Segoe UI Variable Text", "Segoe UI", Tahoma, sans-serif;
+  --font-mono: "Consolas", monospace;
+  --neon-radius: 5px;
+}
