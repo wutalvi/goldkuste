@@ -62,6 +62,16 @@ Goldküste 2.6.4 is a focused GPU synchronization and stability update.
 
 Existing performance optimizations from 2.6.3 are retained.
 
+### Runtime Performance Controls
+
+Goldkuste Launcher 1.0.0 supports independent control of:
+
+- Async Compute (enabled by default).
+- Submit Ahead (enabled by default).
+
+Changes take effect on the next game launch.
+Existing save data and engine binaries are unaffected.
+
 ## Performance
 
 Historical development measurements at 1080p output with Frame Generation x2 on a Ryzen 7 9700X and RX 9070 XT:

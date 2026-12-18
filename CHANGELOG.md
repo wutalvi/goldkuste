@@ -17,6 +17,8 @@
 
 ### Save Data and Runtime
 
+- Added independent Async Compute and Submit Ahead controls for Goldkuste Launcher.
+
 - Introduced version-specific 2.6.4 user data.
 - Added first-launch migration from the newest available supported version.
 - Preserved original saves and existing destination data.
@@ -50,6 +52,8 @@
 - Added regression coverage for pending input updates and submission ordering.
 
 ### Save Data and Runtime
+
+- Added independent Async Compute and Submit Ahead controls for Goldkuste Launcher.
 
 - Moved saves and persistent settings to `%LOCALAPPDATA%\Goldkuste\2.6.3\data`.
 - Added first-launch migration from `%LOCALAPPDATA%\Goldkuste\2.6.0\data` when the destination does not exist.
