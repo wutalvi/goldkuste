@@ -2,7 +2,7 @@
 
 **Performance-oriented console-to-PC compatibility project.**
 
-![Version](https://img.shields.io/badge/version-2.6.4-blue)
+![Version](https://img.shields.io/badge/version-2.6.6-blue)
 ![Channel](https://img.shields.io/badge/channel-stable-success)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
@@ -27,14 +27,60 @@ Goldküste is not an original game engine.
 
 | Property | Details |
 | :--- | :--- |
-| Version | 2.6.4 Stable |
+| Version | 2.6.6 Stable |
 | Channel | Stable |
 | Platform | Windows x64 |
 | Editions | Zen 5 / Universal |
-| Engine build commit | `f888a0df` |
+| Engine build commit | See package build-info.json |
 | Build profile | AMD optimized |
 | Package integrity | SHA256 |
 | Development | WUTAL |
+
+## What's new in 2.6.6
+
+Goldküste 2.6.6 Stable is a rendering stability and compatibility update based on the corrected 2.6.4 runtime.
+
+### Ray Tracing Stability
+
+- Temporarily locked Ray-traced Local Shadows to Low.
+- Added an UNDER INVESTIGATION status to the F10 settings menu.
+- Disabled changes to the affected setting while investigation continues.
+- Enforced Low across previous configurations and runtime overrides.
+- Preserved other Ray Tracing settings.
+- Excluded experimental Alpha 1-4 shader modifications.
+
+This restriction is a temporary workaround for dynamic local shadow rendering issues, not a definitive shader fix.
+
+### Runtime and Compatibility
+
+- Preserved independent Async Compute and Submit Ahead controls.
+- Compatible with Goldküste Launcher 1.0.0 Alpha 2.
+- Introduced an independent 2.6.6 user profile.
+- Added migration from previous supported versions.
+- Added recovery of previously registered game directories.
+- Preserved original saves and existing destination data.
+- Updated F10, F11, startup and Discord Rich Presence identifiers.
+
+### Validation
+
+- HLE regression suite passed.
+- Added regression coverage for local shadow quality enforcement and persistence.
+- Preserved the original shader sources.
+- Final gameplay and cross-hardware validation pending.
+- No new performance improvement claims.
+
+---
+
+## What's new in 2.6.5
+
+Goldküste 2.6.5 Stable is a runtime compatibility hotfix.
+
+- Independent Async Compute and Submit Ahead controls.
+- Compatible with Goldküste Launcher 1.0.0 Alpha 2.
+- Automatic update detection from 2.6.4.
+- Original 2.6.4 engine binaries retained.
+- Existing saves and settings remain in the 2.6.4 user profile.
+- No changes to rendering algorithms or engine performance.
 
 ## What's new in 2.6.4
 
@@ -85,7 +131,7 @@ Historical development measurements at 1080p output with Frame Generation x2 on 
 
 The development measurements suggest improved low-percentile output rates with similar average throughput. Each run lasted 60 seconds; scene variation and the limited sample size prevent a definitive performance comparison. DXGI output rates include generated frames and do not measure display refresh directly.
 
-The measurements above describe earlier development builds, not 2.6.4. Performance and extended gameplay validation for 2.6.4 remain pending.
+The measurements above describe earlier development builds, not 2.6.4. No new performance measurements are claimed for 2.6.6. Extended gameplay and cross-hardware validation remain pending.
 
 ## Technical features
 
@@ -144,7 +190,7 @@ Universal does not imply support for every x64 processor or graphics card.
 
 | Hardware | Recommended edition | Validation |
 | :--- | :--- | :--- |
-| Ryzen 7 9700X + RX 9070 XT | Zen 5 | Previous development build tested; 2.6.4 final validation pending |
+| Ryzen 7 9700X + RX 9070 XT | Zen 5 | Previous development builds tested; 2.6.6 final validation pending |
 | Ryzen 7 5800X + RX 6800 XT | Universal | Previously validated on 2.6.1 |
 | AMD RDNA 3 | Universal | Pending validation |
 | NVIDIA GeForce | Universal | Experimental |
@@ -176,22 +222,28 @@ Do not mix executables or libraries from different releases.
 
 ## User data
 
-Goldküste 2.6.4 stores saves and persistent settings in:
+Goldküste 2.6.6 stores saves and persistent settings in:
 
-`%LOCALAPPDATA%\Goldkuste\2.6.4\data`
+`%LOCALAPPDATA%\Goldkuste\2.6.6\data`
 
 On first launch, when the destination does not exist, the launcher searches existing non-empty data directories from the following versions:
 
-1. 2.6.3
-2. 2.6.2
-3. 2.6.1
-4. 2.6.0
+1. 2.6.5
+2. 2.6.4
+3. 2.6.3
+4. 2.6.2
+5. 2.6.1
+6. 2.6.0
+
+Goldküste 2.6.5 normally shares the 2.6.4 user profile.
+
+After the first launch, select the new 2.6.6 user profile in Goldküste Launcher when editing graphics settings or reading diagnostics.
 
 The original data is preserved. Existing destination data is never intentionally overwritten.
 
 Progress is not synchronized back to older versions. Keep a backup of important saves before migration.
 
-Version-specific caches, runtime logs and diagnostic results are stored under `%LOCALAPPDATA%\Goldkuste\2.6.4\`.
+Version-specific caches, runtime logs and diagnostic results are stored under `%LOCALAPPDATA%\Goldkuste\2.6.6\`.
 
 Initial shader and pipeline preparation may temporarily affect performance.
 
@@ -208,7 +260,7 @@ Press F11 during gameplay to start a 60-second performance measurement.
 Results are stored under:
 
 ```text
-%LOCALAPPDATA%\Goldkuste\2.6.4\resultados
+%LOCALAPPDATA%\Goldkuste\2.6.6\resultados
 ```
 
 The diagnostic report includes engine frame rate, DXGI output rate, frame-time percentiles, presentation errors and pipeline activity.
@@ -218,6 +270,18 @@ Generated frames and engine-rendered frames are reported separately.
 ## Downloads
 
 [Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases)
+
+### Goldküste 2.6.6 Stable
+
+Planned release packages:
+
+- `Goldkuste-2.6.6-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.6-Stable-Windows-Universal.zip`
+
+### Goldküste 2.6.5 Stable
+
+- `Goldkuste-2.6.5-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.5-Stable-Windows-Universal.zip`
 
 ### Goldküste 2.6.4 Stable
 
@@ -251,13 +315,13 @@ SHA256 checksum files are provided alongside the packages.
 Use PowerShell to verify the integrity of the downloaded archive.
 
 ```powershell
-Get-FileHash ".\Goldkuste-2.6.4-Stable-Windows-Zen5.zip" -Algorithm SHA256
+Get-FileHash ".\Goldkuste-2.6.6-Stable-Windows-Zen5.zip" -Algorithm SHA256
 ```
 
 Alternatively, for the Universal Edition:
 
 ```powershell
-Get-FileHash ".\Goldkuste-2.6.4-Stable-Windows-Universal.zip" -Algorithm SHA256
+Get-FileHash ".\Goldkuste-2.6.6-Stable-Windows-Universal.zip" -Algorithm SHA256
 ```
 
 Compare the resulting hash against the corresponding official `.sha256` file.

@@ -1,5 +1,52 @@
 # Changelog
 
+## [2.6.6] - 2026-12-18
+
+### Rendering Stability
+
+- Temporarily locked RT Local Shadows to Low.
+- Added UNDER INVESTIGATION status and explanatory text to F10.
+- Enforced Low at runtime and in persistent settings.
+- Preserved unrelated graphics settings.
+- Excluded experimental Alpha 1-4 shader modifications.
+
+### Runtime and User Data
+
+- Introduced a dedicated 2.6.6 user profile.
+- Added migration from previous supported versions.
+- Added recovery of registered game directories.
+- Preserved existing saves and destination data.
+- Retained independent Async Compute and Submit Ahead controls.
+- Retained compatibility with Goldkuste Launcher 1.0.0 Alpha 2.
+- Updated runtime version identifiers.
+
+### Validation
+
+- HLE regression suite passed.
+- Added local shadow enforcement and persistence regression tests.
+- Preserved original shader sources.
+- Final gameplay and cross-hardware validation pending.
+
+### Distribution
+
+- Planned Windows x64 Zen 5 edition (`znver5`).
+- Planned Windows x64 Universal edition (`x86-64-v3`).
+- SHA256 package integrity verification.
+
+---
+
+## [2.6.5] - 2026-12-18
+
+### Runtime Hotfix
+
+- Added launcher-compatible performance controls.
+- Preserved Async Compute and Submit Ahead defaults.
+- Retained original 2.6.4 engine binaries.
+- Preserved the existing 2.6.4 user profile.
+- Updated release metadata and SHA256 manifests.
+
+---
+
 ## [2.6.4] - 2026-12-17
 
 ### Graphics and GPU Synchronization

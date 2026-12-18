@@ -755,6 +755,10 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = step_page(s, true);
     } else if act & CONFIRM != 0 {
+        if s.opts[o].def.key == "rt_local_shadows" {
+            s.menu.note = Some("RT Local Shadows are under investigation.".to_owned());
+            return;
+        }
         match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some() || s.opts[o].def.read_only()) {
             Some(var) => s.menu.note = Some(bogdy_core::i18n::format("menu.note.fixed_by_launcher", &[&var])),
             None => {
@@ -810,6 +814,9 @@ fn note_picked_size(s: &mut State, by_hand: bool) {
 /// The file's value of option `o` becomes `to`: written to the file at
 /// once, and given to the title at once or at the next start.
 fn change(s: &mut State, o: usize, to: Pick) {
+    if s.opts[o].def.key == "rt_local_shadows" {
+        return;
+    }
     let effective = effective(s, o, to);
     let opt = &mut s.opts[o];
     if opt.wanted == to {
@@ -893,7 +900,7 @@ fn step_row(s: &mut State, forward: bool) {
     let opt = &s.opts[o];
     let def = opt.def;
     s.menu.note = None;
-    if opt.env.is_some() || def.read_only() {
+    if opt.def.key == "rt_local_shadows" || opt.env.is_some() || def.read_only() {
         act_on(s, CONFIRM);
         return;
     }
@@ -1017,6 +1024,9 @@ fn pending(s: &State, o: usize) -> bool {
 
 fn badge(s: &State, o: usize) -> Badge {
     let opt = &s.opts[o];
+    if opt.def.key == "rt_local_shadows" {
+        return ("UNDER INVESTIGATION", neon::AMBER);
+    }
     if opt.def.read_only() {
         return (tr("menu.badge.info", "INFO"), neon::DIM);
     }
@@ -1247,10 +1257,14 @@ fn settings_view(s: &State) -> View {
         let opt = &s.opts[o];
         let edit = s.menu.edit.filter(|_| view.first + slot == at);
         let shown = edit.map_or(opt.wanted, pick);
-        let locked = opt.env.is_some() || opt.def.read_only();
-        let (value, quiet) = match &opt.env {
-            Some((text, _)) => (text.clone(), true),
-            None => shown_value(s, o, shown),
+        let locked = opt.def.key == "rt_local_shadows" || opt.env.is_some() || opt.def.read_only();
+        let (value, quiet) = if opt.def.key == "rt_local_shadows" {
+            ("Low".to_owned(), true)
+        } else {
+            match &opt.env {
+                Some((text, _)) => (text.clone(), true),
+                None => shown_value(s, o, shown),
+            }
         };
         let slider = (opt.def.target == Target::FirstPersonFov)
             // Like the launcher, the leftmost stop restores the game's own FOV.
@@ -1274,6 +1288,12 @@ fn settings_view(s: &State) -> View {
         (Some((text, _)), Some(var)) => (bogdy_core::i18n::format("menu.fixed_by_launcher", &[&var, text]), neon::VIOLET),
         _ => effect_line(effective(s, o, to)),
     };
+    if opt.def.key == "rt_local_shadows" {
+        view.effect = (
+            "Temporarily locked to Low due to dynamic shadow rendering issues.".to_owned(),
+            neon::AMBER,
+        );
+    }
     let status = if let Some(note) = &s.menu.note {
         (note.clone(), neon::AMBER)
     } else if s.manager.is_none() && opt.def.target.in_block() {
@@ -1707,7 +1727,7 @@ mod tests {
             assert_eq!(apply(title), current);
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
-                format!("[untested]\nreflection_quality = {saved}\n")
+                format!("[untested]\nreflection_quality = {saved}\n\n[ray_tracing]\nrt_local_shadows = low\n")
             );
             load(path.clone());
             assert_eq!(apply(1), next);
@@ -1848,7 +1868,6 @@ mod tests {
 
     #[test]
     fn the_mouse_clicks_on_release_and_arrows_commit() {
-        use crate::settings::file;
         use bogdy_game::settings::SETTINGS;
         let def = SETTINGS.iter().find(|d| d.key == "panel_scale").unwrap();
         let path = std::env::temp_dir().join(format!("bogdy-mouse-menu-{}.ini", std::process::id()));

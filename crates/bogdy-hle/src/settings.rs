@@ -66,6 +66,10 @@ struct Opt {
 impl Opt {
     /// The number this run writes, if any.
     fn written(&self) -> Option<f64> {
+        // Goldkuste 2.6.6: local RT shadows under investigation.
+        if self.def.key == "rt_local_shadows" {
+            return Some(0.0);
+        }
         self.env
             .as_ref()
             .map(|e| e.1)
@@ -874,6 +878,30 @@ pub fn load(path: PathBuf) {
     if let Some(mode) = fresh_mode {
         keep_launcher_mode(&path, &mut file, &opts, mode);
     }
+
+    // Goldkuste 2.6.6: migrate previous local RT shadow settings to Low.
+    let local_shadows_low = file.entries()
+        .filter(|e| e.key == "rt_local_shadows")
+        .last()
+        .is_some_and(|e| e.value.eq_ignore_ascii_case("low"));
+
+    if !local_shadows_low {
+        match save_line(
+            &path,
+            &mut file,
+            "rt_local_shadows",
+            "low",
+            bogdy_game::settings::Page::RayTracing,
+        ) {
+            Ok(()) => tracing::info!(
+                "settings: RT Local Shadows migrated to Low (under investigation)"
+            ),
+            Err(e) => tracing::warn!(
+                "settings: could not persist RT Local Shadows Low ({e}); runtime lock remains active"
+            ),
+        }
+    }
+
     for o in &opts {
         ours(o.def.target, o.written());
         if o.def.key == "frame_rate" {
@@ -991,6 +1019,16 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             o,
             std::env::var(RT_PRESET_OFF_FROM_FILE).as_deref() == Ok("1"),
         );
+    }
+    for o in &mut opts {
+        if o.def.key == "rt_local_shadows" {
+            let low = o.def.choices.iter().position(|c| c.value == 0.0);
+            o.wanted = low;
+            o.running = low;
+            o.queued = None;
+            o.env = None;
+            o.suggested = None;
+        }
     }
     opts
 }
@@ -1676,7 +1714,7 @@ pub unsafe fn asking(manager: usize) {
                 pick.map_or("default", |i| o.def.choices[i].text)
             ));
         } else if o.def.target.in_block()
-            && let Some(v) = pick.map(|i| o.def.choices[i].value).or(o.title)
+            && let Some(v) = if o.def.key == "rt_local_shadows" { Some(0.0) } else { pick.map(|i| o.def.choices[i].value).or(o.title) }
         {
             // SAFETY: our copy, BLOCK_SIZE bytes.
             unsafe { put(block, o.def.target, v) };
@@ -1909,6 +1947,88 @@ mod tests {
     }
 
     #[test]
+    fn goldkuste_local_rt_shadows_persist_low() {
+        use std::fs;
+
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        let root = std::env::temp_dir().join(
+            format!("goldkuste-rt-low-{}-{unique}", std::process::id())
+        );
+
+        fs::create_dir(&root).unwrap();
+        let path = root.join("settings.ini");
+
+        for previous in ["default", "low", "medium", "high", "ultra"] {
+            let original = format!(
+                "; preserve this comment\nhdr = on\nrt_local_shadows = {previous}\nrt_directional_shadows = ultra\n"
+            );
+
+            fs::write(&path, &original).unwrap();
+            let mut file = file::File::parse(&original);
+
+            save_line(
+                &path,
+                &mut file,
+                "rt_local_shadows",
+                "low",
+                bogdy_game::settings::Page::RayTracing,
+            ).unwrap();
+
+            let saved = fs::read_to_string(&path).unwrap();
+
+            assert_eq!(
+                saved,
+                original.replace(
+                    &format!("rt_local_shadows = {previous}"),
+                    "rt_local_shadows = low"
+                )
+            );
+
+            let reloaded = file::File::parse(&saved);
+            let opts = options(&path, &reloaded);
+
+            let local = opts.iter()
+                .find(|o| o.def.key == "rt_local_shadows")
+                .unwrap();
+
+            assert_eq!(local.written(), Some(0.0));
+        }
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn goldkuste_local_rt_shadows_are_always_low() {
+        for value in ["default", "low", "medium", "high", "ultra"] {
+            let file = file::File::parse(
+                &format!("rt_local_shadows = {value}\n")
+            );
+
+            let mut opts = options(Path::new("settings.ini"), &file);
+
+            let o = opts.iter_mut()
+                .find(|o| o.def.key == "rt_local_shadows")
+                .unwrap();
+
+            assert_eq!(o.written(), Some(0.0), "previous value: {value}");
+            assert_eq!(o.wanted.map(|i| o.def.choices[i].value), Some(0.0));
+            assert_eq!(o.running.map(|i| o.def.choices[i].value), Some(0.0));
+            assert!(o.queued.is_none());
+
+            o.env = Some(("ultra".to_owned(), 3.0));
+            assert_eq!(o.written(), Some(0.0));
+
+            o.env = None;
+            o.running = parse(o.def, "ultra").unwrap();
+            assert_eq!(o.written(), Some(0.0));
+        }
+    }
+
+    #[test]
     fn frame_rate_uses_the_effective_setting_and_keeps_the_title_default_separate() {
         let file = file::File::parse("[picture]\nframe_rate = 30\nframe_rate = 40\nframe_rate = 45\n");
         let mut opts = options(Path::new("settings.ini"), &file);
@@ -2008,7 +2128,7 @@ mod tests {
                 press(RIGHT);
                 press(CONFIRM);
                 assert_eq!(panel_scale(), percent);
-                assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("75%", label));
+                assert_eq!(fs::read_to_string(&path).unwrap(), format!("{}\n[ray_tracing]\nrt_local_shadows = low\n", text.replace("75%", label)));
                 assert!(!QUEUED.load(Ordering::Acquire));
             }
         } else {
@@ -2017,7 +2137,7 @@ mod tests {
             press(RIGHT);
             press(CONFIRM);
             assert_eq!(panel_scale(), 124);
-            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+            assert_eq!(fs::read_to_string(&path).unwrap(), format!("{text}\n[ray_tracing]\nrt_local_shadows = low\n"));
         }
         press(TOGGLE);
         assert_eq!(first_person_fov(), Some(91.0));

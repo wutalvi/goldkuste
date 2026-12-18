@@ -11,12 +11,12 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
-$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.4'
+$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Goldkuste\2.6.6'
 
 $data = Join-Path $home_ 'data'
 $legacyData = $null
 
-foreach ($version in @('2.6.3', '2.6.2', '2.6.1', '2.6.0')) {
+foreach ($version in @('2.6.5', '2.6.4', '2.6.3', '2.6.2', '2.6.1', '2.6.0')) {
     $candidate = Join-Path `
         ([Environment]::GetFolderPath('LocalApplicationData')) `
         "Goldkuste\$version\data"
@@ -35,11 +35,32 @@ $results = Join-Path $home_ ('resultados\' + (Get-Date -Format yyyyMMdd-HHmmssff
 $gameNote = Join-Path $home_ 'game-folder.txt'
 
 if (Get-Process victory-amd,game_scarlett_master -ErrorAction SilentlyContinue) {
-    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.4 Stable.'
+    throw 'Cierra el juego antes de iniciar Goldkuste 2.6.6 Stable.'
 }
 
 if ([string]::IsNullOrWhiteSpace($GameDirectory) -and (Test-Path -LiteralPath $gameNote -PathType Leaf)) {
     $GameDirectory = (Get-Content -LiteralPath $gameNote -Raw).Trim()
+}
+
+# Recover the previously registered game directory.
+if ([string]::IsNullOrWhiteSpace($GameDirectory)) {
+    foreach ($version in @('2.6.5', '2.6.4', '2.6.3', '2.6.2', '2.6.1', '2.6.0')) {
+        $legacyNote = Join-Path `
+            ([Environment]::GetFolderPath('LocalApplicationData')) `
+            "Goldkuste\$version\game-folder.txt"
+
+        if (Test-Path -LiteralPath $legacyNote -PathType Leaf) {
+            $candidateGame = (Get-Content -LiteralPath $legacyNote -Raw).Trim()
+
+            if (![string]::IsNullOrWhiteSpace($candidateGame) -and
+                (Test-Path -LiteralPath (Join-Path $candidateGame 'game_scarlett_master.exe') -PathType Leaf)) {
+
+                $GameDirectory = $candidateGame
+                Write-Host "[OK] Existing game directory recovered from $version." -ForegroundColor Green
+                break
+            }
+        }
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($GameDirectory) -or !(Test-Path -LiteralPath (Join-Path $GameDirectory 'game_scarlett_master.exe') -PathType Leaf)) {
@@ -89,7 +110,7 @@ if (!(Test-Path -LiteralPath $data) -and
 
         Move-Item -LiteralPath $temporaryData -Destination $data
 
-        Write-Host '[OK] Existing saves migrated to Goldkuste 2.6.4.' -ForegroundColor Green
+        Write-Host '[OK] Existing saves and settings migrated to Goldkuste 2.6.6.' -ForegroundColor Green
     }
     catch {
         throw "Save migration failed. Original saves preserved. $_"
@@ -100,7 +121,7 @@ New-Item -ItemType Directory -Force $home_, $data, $cache, $logs, $results | Out
 
 Set-Content -LiteralPath $gameNote -Value $GameDirectory -Encoding utf8NoBOM
 
-# Goldkuste 2.6.4 Stable configuration.
+# Goldkuste 2.6.6 Stable configuration.
 $env:VICTORY_NO_AUTO_DEPS = '1'
 $env:VICTORY_200_PROFILE = 'B'
 
@@ -136,7 +157,7 @@ $env:BOGDY_PERF_OVERLAY = '1'
 $env:BOGDY_BORDERLESS_STRETCH = '1'
 
 # Unlimited FPS and persistent F10 settings.
-Write-Host 'Goldkuste 2.6.4 Stable | Windows x64' -ForegroundColor Cyan
+Write-Host 'Goldkuste 2.6.6 Stable | Windows x64' -ForegroundColor Cyan
 
 if ($Diagnostics) {
     Write-Host "F11: $results"
