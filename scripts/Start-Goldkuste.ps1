@@ -2,7 +2,9 @@
 param(
     [string]$GameDirectory,
     [switch]$Diagnostics,
-    [switch]$AdaptiveWorkers
+    [switch]$AdaptiveWorkers,
+    [switch]$DisableAsyncCompute,
+    [switch]$DisableSubmitAhead
 )
 
 $ErrorActionPreference = 'Stop'
@@ -121,8 +123,12 @@ if ($AdaptiveWorkers) {
 
     Write-Host 'Worker profile: Fixed' -ForegroundColor Cyan
 }
-$env:BOGDY_ASYNC_COMPUTE = '1'
-$env:BOGDY_SUBMIT_AHEAD = '1'
+# GOLDKUSTE_RUNTIME_CONTROLS_V1
+$env:BOGDY_ASYNC_COMPUTE = if ($DisableAsyncCompute) { '0' } else { '1' }
+$env:BOGDY_SUBMIT_AHEAD = if ($DisableSubmitAhead) { '0' } else { '1' }
+
+Write-Host "Async Compute: $env:BOGDY_ASYNC_COMPUTE" -ForegroundColor Cyan
+Write-Host "Submit Ahead: $env:BOGDY_SUBMIT_AHEAD" -ForegroundColor Cyan
 $env:BOGDY_DSTORAGE_YIELD_MS = '4'
 $env:BOGDY_DSTORAGE_PREFETCH_MB = '6144'
 $env:BOGDY_FSR_FG_PROXY = '0'
