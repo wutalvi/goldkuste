@@ -136,7 +136,7 @@ $env:BOGDY_PERF_OVERLAY = '1'
 $env:BOGDY_BORDERLESS_STRETCH = '1'
 
 # Unlimited FPS and persistent F10 settings.
-Write-Host 'Goldkuste 2.6.4 Stable | Windows x64' -ForegroundColor Cyan
+Write-Host 'Goldkuste 2.6.5 Stable | Runtime Hotfix | Windows x64' -ForegroundColor Cyan
 
 if ($Diagnostics) {
     Write-Host "F11: $results"

@@ -2,7 +2,7 @@
 
 **Performance-oriented console-to-PC compatibility project.**
 
-![Version](https://img.shields.io/badge/version-2.6.4-blue)
+![Version](https://img.shields.io/badge/version-2.6.5-blue)
 ![Channel](https://img.shields.io/badge/channel-stable-success)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)
 ![Language](https://img.shields.io/badge/language-Rust-orange)
@@ -27,7 +27,7 @@ Goldküste is not an original game engine.
 
 | Property | Details |
 | :--- | :--- |
-| Version | 2.6.4 Stable |
+| Version | 2.6.5 Stable |
 | Channel | Stable |
 | Platform | Windows x64 |
 | Editions | Zen 5 / Universal |
@@ -35,6 +35,17 @@ Goldküste is not an original game engine.
 | Build profile | AMD optimized |
 | Package integrity | SHA256 |
 | Development | WUTAL |
+
+## What's new in 2.6.5
+
+Goldküste 2.6.5 Stable is a runtime compatibility hotfix.
+
+- Independent Async Compute and Submit Ahead controls.
+- Compatible with Goldküste Launcher 1.0.0 Alpha 2.
+- Automatic update detection from 2.6.4.
+- Original 2.6.4 engine binaries retained.
+- Existing saves and settings remain in the 2.6.4 user profile.
+- No changes to rendering algorithms or engine performance.
 
 ## What's new in 2.6.4
 
@@ -218,6 +229,11 @@ Generated frames and engine-rendered frames are reported separately.
 ## Downloads
 
 [Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases)
+
+### Goldküste 2.6.5 Stable
+
+- `Goldkuste-2.6.5-Stable-Windows-Zen5.zip`
+- `Goldkuste-2.6.5-Stable-Windows-Universal.zip`
 
 ### Goldküste 2.6.4 Stable
 

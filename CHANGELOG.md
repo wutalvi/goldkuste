@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.6.5] - 2026-12-18
+
+### Runtime Hotfix
+
+- Added launcher-compatible performance controls.
+- Preserved Async Compute and Submit Ahead defaults.
+- Retained original 2.6.4 engine binaries.
+- Preserved the existing 2.6.4 user profile.
+- Updated release metadata and SHA256 manifests.
+
+---
+
 ## [2.6.4] - 2026-12-17
 
 ### Graphics and GPU Synchronization
