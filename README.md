@@ -66,7 +66,13 @@ This restriction is a temporary workaround for dynamic local shadow rendering is
 - HLE regression suite passed.
 - Added regression coverage for local shadow quality enforcement and persistence.
 - Preserved the original shader sources.
-- Final gameplay and cross-hardware validation pending.
+- Zen 5 and Universal editions passed local gameplay validation.
+- Validated on AMD Ryzen 7 9700X and Radeon RX 9070 XT.
+- Verified save migration and persistent Low enforcement.
+- Verified Goldkuste Launcher 1.0.0 Alpha 2 compatibility.
+- Verified gameplay with Async Compute and Submit Ahead disabled.
+- Both release archives passed SHA256 integrity verification.
+- Extended gameplay and cross-hardware validation remain pending.
 - No new performance improvement claims.
 
 ---
@@ -131,7 +137,7 @@ Historical development measurements at 1080p output with Frame Generation x2 on 
 
 The development measurements suggest improved low-percentile output rates with similar average throughput. Each run lasted 60 seconds; scene variation and the limited sample size prevent a definitive performance comparison. DXGI output rates include generated frames and do not measure display refresh directly.
 
-The measurements above describe earlier development builds, not 2.6.4. No new performance measurements are claimed for 2.6.6. Extended gameplay and cross-hardware validation remain pending.
+The measurements above describe earlier development builds, not 2.6.6. No new performance measurements are claimed for 2.6.6. Extended gameplay and cross-hardware validation remain pending.
 
 ## Technical features
 
@@ -190,7 +196,7 @@ Universal does not imply support for every x64 processor or graphics card.
 
 | Hardware | Recommended edition | Validation |
 | :--- | :--- | :--- |
-| Ryzen 7 9700X + RX 9070 XT | Zen 5 | Previous development builds tested; 2.6.6 final validation pending |
+| Ryzen 7 9700X + RX 9070 XT | Zen 5 | 2.6.6 Zen 5 and Universal editions locally validated |
 | Ryzen 7 5800X + RX 6800 XT | Universal | Previously validated on 2.6.1 |
 | AMD RDNA 3 | Universal | Pending validation |
 | NVIDIA GeForce | Universal | Experimental |
@@ -273,7 +279,7 @@ Generated frames and engine-rendered frames are reported separately.
 
 ### Goldküste 2.6.6 Stable
 
-Planned release packages:
+Release packages:
 
 - `Goldkuste-2.6.6-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.6-Stable-Windows-Universal.zip`
