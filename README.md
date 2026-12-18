@@ -1,5 +1,20 @@
 # Goldküste
 
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+
+
 **Performance-oriented console-to-PC compatibility project.**
 
 ![Version](https://img.shields.io/badge/version-2.6.5-blue)
@@ -230,32 +245,122 @@ Generated frames and engine-rendered frames are reported separately.
 
 [Official Releases](https://git.gtahub.st/Wutal/goldkuste/releases)
 
-### Goldküste 2.6.5 Stable
+### Goldküste
+
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+ 2.6.5 Stable
 
 - `Goldkuste-2.6.5-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.5-Stable-Windows-Universal.zip`
 
-### Goldküste 2.6.4 Stable
+### Goldküste
+
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+ 2.6.4 Stable
 
 - `Goldkuste-2.6.4-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.4-Stable-Windows-Universal.zip`
 
-### Goldküste 2.6.3 Stable
+### Goldküste
+
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+ 2.6.3 Stable
 
 - `Goldkuste-2.6.3-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.3-Stable-Windows-Universal.zip`
 
-### Goldküste 2.6.2 Stable
+### Goldküste
+
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+ 2.6.2 Stable
 
 - `Goldkuste-2.6.2-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.2-Stable-Windows-Universal.zip`
 
-### Goldküste 2.6.1 Stable
+### Goldküste
+
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+ 2.6.1 Stable
 
 - `Goldkuste-2.6.1-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.1-Stable-Windows-Universal.zip`
 
-### Goldküste 2.6.0 Stable
+### Goldküste
+
+## Official Goldküste Launcher
+
+[![Download Launcher](https://img.shields.io/badge/DOWNLOAD-GOLDKÜSTE_LAUNCHER-EF579D?style=for-the-badge)](https://git.gtahub.st/Wutal/goldkuste/releases/tag/launcher-v1.0.0-alpha.2)
+
+**Windows x64 · Portable · Automatic engine updates**
+
+- Automatic hardware detection.
+- Zen5 and Universal engine installation.
+- Package integrity verification.
+- Graphics and runtime configuration.
+- Existing installation discovery.
+
+---
+ 2.6.0 Stable
 
 - `Goldkuste-2.6.0-Stable-Windows-Zen5.zip`
 - `Goldkuste-2.6.0-Stable-Windows-Universal.zip`
