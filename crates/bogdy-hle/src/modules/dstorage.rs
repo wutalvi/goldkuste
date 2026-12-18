@@ -725,25 +725,28 @@ fn depth_now() -> (usize, usize) {
         .fold((0, 0), |(w, r), l| (w + l.reads.len(), r + l.running.len()))
 }
 
-/// VIctory Bogdy V2.2 test switch `BOGDY_DSTORAGE_PRIORITY` (AMD card only;
+/// AMD: `BOGDY_DSTORAGE_PRIORITY`; NVIDIA: `BOGDY_NV_DSTORAGE_PRIORITY` (experimental;
 /// unset: normal, as before): the workers' thread priority, `normal`,
 /// `above`, `below` or `lowest`, for an A/B of objects that appear late.
 #[cfg(windows)]
 fn amd_worker_priority() -> Option<i32> {
     static ASKED: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
     *ASKED.get_or_init(|| {
-        if bogdy_gpu::vendor::card_vendor() != Some(bogdy_gpu::vendor::AMD) {
-            return None;
-        }
-        let p = worker_priority(std::env::var("BOGDY_DSTORAGE_PRIORITY").ok().as_deref());
+        let vendor = bogdy_gpu::vendor::card_vendor();
+        let key = match vendor {
+            Some(bogdy_gpu::vendor::AMD) => "BOGDY_DSTORAGE_PRIORITY",
+            Some(bogdy_gpu::vendor::NVIDIA) => "BOGDY_NV_DSTORAGE_PRIORITY",
+            _ => return None,
+        };
+        let p = worker_priority(std::env::var(key).ok().as_deref());
         if let Some(p) = p {
-            tracing::info!(priority = p, "dstorage: worker thread priority (BOGDY_DSTORAGE_PRIORITY)");
+            tracing::info!(priority = p, key, ?vendor, "dstorage: worker thread priority");
         }
         p
     })
 }
 
-/// The thread priority `BOGDY_DSTORAGE_PRIORITY` asks for; anything else: none.
+/// Parses the requested AMD or NVIDIA worker priority; anything else: none.
 #[cfg(windows)]
 fn worker_priority(asked: Option<&str>) -> Option<i32> {
     use windows_sys::Win32::System::Threading::{
@@ -828,7 +831,7 @@ fn work(scheduler: &'static Scheduler, burst: bool) {
     }
 }
 
-/// `BOGDY_DSTORAGE_YIELD_MS=N` (AMD card only; unset or 0: off): after each
+/// AMD: `BOGDY_DSTORAGE_YIELD_MS=N`; NVIDIA: `BOGDY_NV_DSTORAGE_YIELD_MS=N` (experimental). Unset or 0: off. After each
 /// read, a decompression worker waits (in 0.25 ms steps, at most N ms, 20 at
 /// most) while a submission of the title is waiting for the translators of its
 /// lists, so the twelve workers do not share the processors with the six threads
@@ -836,12 +839,15 @@ fn work(scheduler: &'static Scheduler, burst: bool) {
 fn yield_cap_ms() -> u64 {
     static CAP: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *CAP.get_or_init(|| {
-        if bogdy_gpu::vendor::card_vendor() != Some(bogdy_gpu::vendor::AMD) {
-            return 0;
-        }
-        let ms = yield_ms_for(std::env::var("BOGDY_DSTORAGE_YIELD_MS").ok().as_deref());
+        let vendor = bogdy_gpu::vendor::card_vendor();
+        let key = match vendor {
+            Some(bogdy_gpu::vendor::AMD) => "BOGDY_DSTORAGE_YIELD_MS",
+            Some(bogdy_gpu::vendor::NVIDIA) => "BOGDY_NV_DSTORAGE_YIELD_MS",
+            _ => return 0,
+        };
+        let ms = yield_ms_for(std::env::var(key).ok().as_deref());
         if ms != 0 {
-            tracing::info!(ms, "dstorage: workers yield to the list translators while a submission waits (BOGDY_DSTORAGE_YIELD_MS)");
+            tracing::info!(ms, key, ?vendor, "dstorage: workers yield to the list translators while a submission waits");
         }
         ms
     })

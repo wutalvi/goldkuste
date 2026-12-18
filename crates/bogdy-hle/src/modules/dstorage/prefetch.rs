@@ -496,6 +496,32 @@ fn read_list(list: &Path) -> Option<List> {
     parse(&text)
 }
 
+/// Goldkuste 2.7.0: background prefetch must yield to
+/// foreground reads and stop under physical memory pressure.
+#[inline]
+fn gk270_memory_allows_prefetch(free: Option<u64>, min_free: u64) -> bool {
+    free.is_none_or(|available| available >= min_free)
+}
+
+fn gk270_prefetch_ready(min_free: u64) -> bool {
+    loop {
+        if let Some(free) = free_physical() {
+            PF_MIN_AVAIL_MB.fetch_min(free >> 20, Relaxed);
+            if !gk270_memory_allows_prefetch(Some(free), min_free) {
+                PF_RAM_STOP.store(true, Relaxed);
+                return false;
+            }
+        }
+
+        if super::depth_now().0 == 0 {
+            return true;
+        }
+
+        std::thread::sleep(Duration::from_millis(5));
+        PF_WAIT_MS.fetch_add(5, Relaxed);
+    }
+}
+
 fn prefetch(list: &Path, budget: u64, min_free: u64) {
     use std::os::windows::fs::FileExt;
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST};
@@ -513,23 +539,12 @@ fn prefetch(list: &Path, budget: u64, min_free: u64) {
     PF_PLANNED.store(blocks.iter().map(|b| b.len).sum(), Relaxed);
     let started = Instant::now();
     let mut opened = 0u32;
+    let mut retry_started: Option<Instant> = None;
     let mut buffer = vec![0u8; BLOCK as usize];
     let mut open: HashMap<u32, Option<std::fs::File>> = HashMap::new();
     'blocks: for block in &blocks {
-        loop {
-            if let Some(free) = free_physical() {
-                PF_MIN_AVAIL_MB.fetch_min(free >> 20, Relaxed);
-                if free < min_free {
-                    PF_RAM_STOP.store(true, Relaxed);
-                    break 'blocks;
-                }
-            }
-            // The title's reads come first.
-            if super::depth_now().0 == 0 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-            PF_WAIT_MS.fetch_add(5, Relaxed);
+        if !gk270_prefetch_ready(min_free) {
+            break 'blocks;
         }
         if open.len() > 64 {
             open.clear();
@@ -539,13 +554,44 @@ fn prefetch(list: &Path, budget: u64, min_free: u64) {
             // The title's virtual drives may not be mapped yet: until one
             // file has opened, try again for a minute.
             if file.is_none() && opened == 0 {
-                for _ in 0..300 {
-                    std::thread::sleep(Duration::from_millis(200));
+                let retry_started =
+                    *retry_started.get_or_insert_with(Instant::now);
+
+                while retry_started.elapsed() < Duration::from_secs(60) {
+                    if !gk270_prefetch_ready(min_free) {
+                        break 'blocks;
+                    }
+
+                    let remaining = Duration::from_secs(60)
+                        .saturating_sub(retry_started.elapsed());
+
+                    if remaining.is_zero() {
+                        break;
+                    }
+
+                    std::thread::sleep(
+                        remaining.min(Duration::from_millis(200))
+                    );
+
+                    if !gk270_prefetch_ready(min_free) {
+                        break 'blocks;
+                    }
+
+                    if retry_started.elapsed() >= Duration::from_secs(60) {
+                        break;
+                    }
+
                     file = open_low(&names[block.file as usize]);
+
                     if file.is_some() {
                         break;
                     }
                 }
+            }
+
+            // Opening a file can block while the foreground workload changes.
+            if !gk270_prefetch_ready(min_free) {
+                break 'blocks;
             }
             if file.is_some() {
                 opened += 1;
@@ -716,5 +762,59 @@ bad line
         assert_eq!(plan(&rs, u64::MAX, 50, 1 << 20), vec![r(0, 0, 250), r(0, 1000, 100), r(1, 0, 25)]);
         // max 100 splits.
         assert_eq!(plan(&[r(0, 0, 250)], u64::MAX, 0, 100), vec![r(0, 0, 100), r(0, 100, 100), r(0, 200, 50)]);
+    }
+}
+
+#[cfg(test)]
+mod gk270_prefetch_policy_tests {
+    use super::*;
+
+    const GIB: u64 = 1 << 30;
+
+    #[test]
+    fn memory_pressure_stops_prefetch() {
+        assert!(!gk270_memory_allows_prefetch(Some(0), 4 * GIB));
+        assert!(!gk270_memory_allows_prefetch(
+            Some(4 * GIB - 1), 4 * GIB
+        ));
+    }
+
+    #[test]
+    fn memory_at_floor_preserves_original_policy() {
+        assert!(gk270_memory_allows_prefetch(
+            Some(4 * GIB), 4 * GIB
+        ));
+    }
+
+    #[test]
+    fn available_memory_permits_prefetch() {
+        for available in [8 * GIB, 16 * GIB, 32 * GIB, u64::MAX] {
+            assert!(gk270_memory_allows_prefetch(
+                Some(available), 4 * GIB
+            ));
+        }
+    }
+
+    #[test]
+    fn unavailable_memory_sample_preserves_original_policy() {
+        assert!(gk270_memory_allows_prefetch(None, 4 * GIB));
+    }
+
+    #[test]
+    fn memory_policy_matches_original_at_every_boundary() {
+        for floor in [0u64, 1, 4 * GIB, 8 * GIB, u64::MAX] {
+            for available in [
+                0u64,
+                floor.saturating_sub(1),
+                floor,
+                floor.saturating_add(1),
+                u64::MAX,
+            ] {
+                assert_eq!(
+                    gk270_memory_allows_prefetch(Some(available), floor),
+                    available >= floor
+                );
+            }
+        }
     }
 }

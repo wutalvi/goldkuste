@@ -269,6 +269,22 @@ fn validate_and_spawn() -> Result<Child, String> {
         )?
     );
 
+    // GOLDKUSTE_PROFILE_ARGUMENTS_V1
+    command.args(
+        crate::configuration::optimization_profile_args(
+            &config,
+            &startup_source,
+        )?
+    );
+
+    // GOLDKUSTE_VENDOR_CONTROLS_V1
+    command.args(
+        configuration::vendor_experiment_args(
+            &config,
+            &startup_source,
+        )
+    );
+
     let log_path = startup_log_path()?;
 
     let log_parent = log_path.parent()

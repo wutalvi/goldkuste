@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw, Save } from "lucide-react";
 import EngineInstallation from "./EngineInstallation";
 import "./LauncherWorkspace.css";
+import RuntimeDiagnosticsPanel from "./RuntimeDiagnosticsPanel";
+import { useHardware, formatGiB } from "../hooks/useHardware";
 
 interface Props {
     page: string;
@@ -22,13 +24,31 @@ interface GraphicsSettings {
     values: Record<string, string>;
 }
 
+// GOLDKUSTE_VENDOR_CONTROLS_V1
+
+interface VendorExperiments {
+    amdWriterQueues: boolean | null;
+    nvWriterQueues: boolean;
+    nvUploadPrefill: boolean;
+    nvWindowWait: boolean;
+}
+
+const defaultVendorExperiments: VendorExperiments = {
+    amdWriterQueues: null,
+    nvWriterQueues: false,
+    nvUploadPrefill: false,
+    nvWindowWait: false,
+};
+
 interface Preferences {
+    vendorExperiments?: VendorExperiments;
     gameDirectory: string;
     engineDirectory: string;
     adaptiveWorkers: boolean;
     diagnostics: boolean;
     asyncCompute?: boolean | null;
     submitAhead?: boolean | null;
+    optimizationProfile: "A" | "B";
 }
 
 interface LauncherStartupLog {
@@ -42,6 +62,7 @@ interface Diagnostics {
     content: string;
 }
 
+// GOLDKUSTE_USER_EXPERIENCE_V1
 const graphicsOptions: [string, string, string[]][] = [
     ["picture_mode", "Console profile", [
         "default", "series-s", "series-x"
@@ -91,6 +112,12 @@ export default function LauncherWorkspace({
     onBusyChange,
 }: Props) {
     const [busy, setBusy] = useState(false);
+
+    const [performanceTab, setPerformanceTab] =
+        useState<"engine" | "frame" | "vendor">("engine");
+
+    const [diagnosticsTab, setDiagnosticsTab] =
+        useState<"analysis" | "logs">("analysis");
     const [message, setMessage] = useState("");
     const [profiles, setProfiles] = useState<Profile[]>([]);
     const [selected, setSelected] = useState("");
@@ -102,6 +129,19 @@ export default function LauncherWorkspace({
         useState<Preferences | null>(null);
 
     const [runtimeControls, setRuntimeControls] =
+        useState(false);
+
+    // GOLDKUSTE_HARDWARE_AWARENESS_V1
+    const {
+        hardware,
+        hardwareError,
+        loading: hardwareLoading,
+    } = useHardware();
+
+    // GOLDKUSTE_PROFILE_SELECTOR_V1
+    const [vendorSupported, setVendorSupported] = useState(false);
+
+    const [optimizationSupported, setOptimizationSupported] =
         useState(false);
     const [diagnostics, setDiagnostics] =
         useState<Diagnostics | null>(null);
@@ -136,6 +176,8 @@ export default function LauncherWorkspace({
     async function refresh() {
         setBusy(true);
         setMessage("");
+        setOptimizationSupported(false);
+        setVendorSupported(false);
 
         try {
             const config = await invoke<Preferences>(
@@ -146,6 +188,16 @@ export default function LauncherWorkspace({
 
             setRuntimeControls(
                 await invoke<boolean>("supports_runtime_controls")
+            );
+
+            setOptimizationSupported(
+                await invoke<boolean>(
+                    "supports_optimization_profiles"
+                )
+            );
+
+            setVendorSupported(
+                await invoke<boolean>("supports_vendor_experiments")
             );
 
             const available = await invoke<Profile[]>(
@@ -255,6 +307,7 @@ export default function LauncherWorkspace({
                         key === "asyncCompute" ? value : null,
                     submitAhead:
                         key === "submitAhead" ? value : null,
+                    optimizationProfile: null,
                 }
             );
 
@@ -267,9 +320,72 @@ export default function LauncherWorkspace({
         }
     }
 
+    async function saveOptimizationProfile(value: "A" | "B") {
+        if (locked || !preferences) return;
+        if (value === "A" && !optimizationSupported) return;
+
+        setBusy(true);
+        setMessage("");
+
+        try {
+            const updated = await invoke<Preferences>(
+                "set_launch_preferences",
+                {
+                    adaptiveWorkers: null,
+                    diagnostics: null,
+                    asyncCompute: null,
+                    submitAhead: null,
+                    optimizationProfile: value,
+                }
+            );
+
+            setPreferences(updated);
+            setMessage(
+                `Profile ${value} saved. Applies on the next launch.`
+            );
+        } catch (error) {
+            setMessage(String(error));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    const experiments =
+        preferences?.vendorExperiments ?? defaultVendorExperiments;
+
+    async function saveVendorExperiments(
+        patch: Partial<VendorExperiments>
+    ) {
+        if (locked || !preferences) return;
+
+        setBusy(true);
+        setMessage("");
+
+        try {
+            const updated = await invoke<Preferences>(
+                "set_vendor_experiments",
+                {
+                    experiments: {
+                        ...experiments,
+                        ...patch,
+                    },
+                }
+            );
+
+            setPreferences(updated);
+            setMessage(
+                "Vendor preferences saved. Applied on the next launch."
+            );
+        } catch (error) {
+            setMessage(String(error));
+        } finally {
+            setBusy(false);
+        }
+    }
+
     const profileSelector = (
         <div className="lw-field lw-profile">
-            <label htmlFor="lw-profile">Engine user profile</label>
+            <label htmlFor="lw-profile">Game profile</label>
 
             <select
                 id="lw-profile"
@@ -454,14 +570,211 @@ export default function LauncherWorkspace({
                 </>
             )}
 
+            {page === "Hardware" && (
+                <div className="gkx-stack">
+                    <div className="lw-field">
+                <h3>Adapter details</h3>
+
+                        {hardwareLoading && (
+                            <small className="lw-note">
+                                Detecting hardware...
+                            </small>
+                        )}
+
+                        {hardwareError && (
+                            <small className="lw-note">
+                                Hardware detection unavailable:
+                                {" "}{hardwareError}
+                            </small>
+                        )}
+
+                        {hardware && (
+                            <>
+                                <strong>{hardware.cpuName}</strong>
+
+                                <small className="lw-note">
+                                    {hardware.physicalCores ?? "Unknown"}
+                                    {" physical cores / "}
+                                    {hardware.logicalCores}
+                                    {" logical processors"}
+                                </small>
+
+                                <small className="lw-note">
+                                    System memory: {
+                                        formatGiB(hardware.totalMemory)
+                                    }
+                                </small>
+
+                                {hardware.gpus.map((gpu, index) => {
+                                    const vendor =
+                                        gpu.vendorId === 0x1002 ? "AMD" :
+                                        gpu.vendorId === 0x10de ? "NVIDIA" :
+                                        gpu.vendorId === 0x8086 ? "Intel" :
+                                        "Other";
+
+                                    return (
+                                        <div
+                                            className="lw-field"
+                                            key={`${gpu.vendorId}-${gpu.deviceId}-${index}`}
+                                        >
+                                            <strong>{gpu.name}</strong>
+
+                                            <small className="lw-note">
+                                                {vendor}
+                                                {" / Dedicated VRAM: "}
+                                                {formatGiB(gpu.dedicatedMemory)}
+                                            </small>
+
+                                            <small className="lw-note">
+                                                PCI vendor: 0x{
+                                                    gpu.vendorId.toString(16)
+                                                        .padStart(4, "0")
+                                                }
+                                                {" / Device: 0x"}
+                                                {gpu.deviceId.toString(16)
+                                                    .padStart(4, "0")}
+                                            </small>
+                                        </div>
+                                    );
+                                })}
+
+                                {hardware.gpus.length === 0 && (
+                                    <small className="lw-note">
+                                        No graphics adapters detected.
+                                    </small>
+                                )}
+
+                                {hardware.gpuError && (
+                                    <small className="lw-note">
+                                        GPU detection: {hardware.gpuError}
+                                    </small>
+                                )}
+
+                                <small className="lw-note">
+                                    Detected adapters are not necessarily
+                                    the adapter selected by the engine.
+                                    Effective GPU selection and optimization
+                                    state require runtime evidence.
+                                </small>
+                            </>
+                        )}
+                    </div>
+
+                </div>
+            )}
+
             {page === "Performance" && (
                 <>
+                    <div className="gkx-tabbar">
+                        {([
+                            ["engine", "Engine"],
+                            ["frame", "Frame pacing"],
+                            ["vendor", "Experimental"],
+                        ] as const).map(([key, title]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                disabled={busy}
+                                aria-pressed={performanceTab === key}
+                                onClick={() => setPerformanceTab(key)}
+                            >
+                                {title}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={performanceTab !== "engine"}
+                    >
+                    <div className="lw-field lw-profile">
+                        <label htmlFor="lw-optimization-profile">
+                            Optimization profile
+                        </label>
+
+                        <select
+                            id="lw-optimization-profile"
+                            value={preferences?.optimizationProfile ?? "B"}
+                            disabled={
+                                locked ||
+                                !preferences ||
+                                (!optimizationSupported &&
+                                    preferences.optimizationProfile !== "A")
+                            }
+                            onChange={event => {
+                                const value = event.target.value;
+
+                                if (value === "A" || value === "B") {
+                                    void saveOptimizationProfile(value);
+                                }
+                            }}
+                        >
+                            <option value="B">
+                                Optimized (Recommended)
+                            </option>
+
+                            <option
+                                value="A"
+                                disabled={!optimizationSupported}
+                            >
+                                Compatibility
+                            </option>
+                        </select>
+
+                        {optimizationSupported ? (
+                            <>
+                                <small className="lw-note">
+                                    Requested policy for the next launch.
+                                    Effective runtime state is not verified here.
+                                </small>
+
+                                <details className="lw-profile-location">
+                <summary>Optimization details</summary>
+                <small className="lw-note">
+                                    OPT005 Heap Fast Filter: ON
+                                </small>
+
+                                <small className="lw-note">
+                                    OPT002 Card Constant Pool: {
+                                        preferences?.optimizationProfile === "A"
+                                            ? "OFF" : "ON"
+                                    }
+                                </small>
+
+                                <small className="lw-note">
+                                    OPT003 Independent Heap Locks: {
+                                        preferences?.optimizationProfile === "A"
+                                            ? "OFF" : "ON"
+                                    }
+                                </small>
+
+                                <small className="lw-note">
+                                    OPT006 Aligned VRAM Accounting: {
+                                        preferences?.optimizationProfile === "A"
+                                            ? "OFF" : "ON"
+                                    }
+                                </small>
+            </details>
+                            </>
+                        ) : (
+                            <small className="lw-note">
+                                Optimization profiles are unavailable
+                                for the selected engine.
+                                {preferences?.optimizationProfile === "A"
+                                    ? " Select Profile B before launching."
+                                    : " Original engine behavior is preserved."}
+                            </small>
+                        )}
+                    </div>
+
                     <label className="lw-toggle">
                         <span>
-                            <strong>Adaptive Workers</strong>
+                            <strong>Adaptive CPU scheduling</strong>
                             <small>
-                                Enable adaptive CPU worker scheduling
+                                Request adaptive CPU worker scheduling
                                 on the next launch.
+                                When disabled, the engine uses its
+                                default hardware policy.
                             </small>
                         </span>
 
@@ -476,7 +789,193 @@ export default function LauncherWorkspace({
                         />
                     </label>
 
-                    {profileSelector}
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={performanceTab !== "vendor"}
+                    >
+                    {/* GOLDKUSTE_VENDOR_PRESENTATION_V1 */}
+                    <div className="lw-field">
+                        <label>GPU compatibility &amp; experimental features</label>
+
+                        {!vendorSupported && (
+                            <small className="lw-note">
+                                The selected engine does not support
+                                these controls. Saved overrides will not
+                                be passed to legacy engines.
+                            </small>
+                        )}
+
+                        {hardware?.gpus.some(
+                            gpu => gpu.vendorId === 0x1002
+                        ) && (
+                            <div className="lw-field">
+                                <strong>AMD Radeon</strong>
+
+                                <small className="lw-note">
+                                    Primary optimization target.
+                                </small>
+
+                                <label htmlFor="amd-writer-queues">
+                                    Dedicated writer queues
+                                </label>
+
+                                <select
+                                    id="amd-writer-queues"
+                                    value={
+                                        experiments.amdWriterQueues === null
+                                            ? "default"
+                                            : experiments.amdWriterQueues
+                                                ? "enabled"
+                                                : "disabled"
+                                    }
+                                    disabled={
+                                        locked || !preferences ||
+                                        !vendorSupported
+                                    }
+                                    onChange={event => {
+                                        const value = event.target.value;
+
+                                        void saveVendorExperiments({
+                                            amdWriterQueues:
+                                                value === "default"
+                                                    ? null
+                                                    : value === "enabled",
+                                        });
+                                    }}
+                                >
+                                    <option value="default">
+                                        Engine default (Recommended)
+                                    </option>
+                                    <option value="enabled">
+                                        Force enabled
+                                    </option>
+                                    <option value="disabled">
+                                        Force disabled
+                                    </option>
+                                </select>
+                            </div>
+                        )}
+
+                        {hardware?.gpus.some(
+                            gpu => gpu.vendorId === 0x10de
+                        ) && (
+                            <div className="lw-field">
+                                <strong>NVIDIA GeForce</strong>
+
+                                <small className="lw-note">
+                                    Experimental. Enable individually.
+                                </small>
+
+                                {([
+                                    [
+                                        "nvWriterQueues",
+                                        "Dedicated writer queues",
+                                        "Separates active writer queues."
+                                    ],
+                                    [
+                                        "nvUploadPrefill",
+                                        "Upload prefill",
+                                        "Experimental upload allocation behavior."
+                                    ],
+                                    [
+                                        "nvWindowWait",
+                                        "Window wait",
+                                        "Experimental rendering synchronization."
+                                    ],
+                                ] as const).map(([key, title, description]) => (
+                                    <label className="lw-toggle" key={key}>
+                                        <span>
+                                            <strong>{title}</strong>
+                                            <small>{description}</small>
+                                        </span>
+
+                                        <input
+                                            type="checkbox"
+                                            checked={experiments[key]}
+                                            disabled={
+                                                locked || !preferences ||
+                                                !vendorSupported
+                                            }
+                                            onChange={event =>
+                                                void saveVendorExperiments({
+                                                    [key]: event.target.checked
+                                                })
+                                            }
+                                        />
+                                    </label>
+                                ))}
+                            </div>
+                        )}
+
+                        {hardware?.gpus.some(
+                            gpu => gpu.vendorId === 0x8086
+                        ) && (
+                            <div className="lw-field">
+                                <strong>Intel Graphics</strong>
+                                <small className="lw-note">
+                                    Conservative compatibility.
+                                    No vendor experiments available.
+                                </small>
+                            </div>
+                        )}
+
+                        {!hardware || hardware.gpus.length === 0 ? (
+                            <small className="lw-note">
+                                Graphics adapter information unavailable.
+                            </small>
+                        ) : null}
+
+                        <small className="lw-note">
+                            Requested settings apply on the next launch.
+                            The engine checks its actual GPU before
+                            applying vendor-specific optimizations.
+                        </small>
+
+                        <button
+                            type="button"
+                            disabled={locked || !preferences}
+                            onClick={() =>
+                                void saveVendorExperiments(
+                                    defaultVendorExperiments
+                                )
+                            }
+                        >
+                            Restore vendor defaults
+                        </button>
+                    </div>
+
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={performanceTab !== "engine"}
+                    >
+                    {/* GOLDKUSTE_WORKER_POLICY_UI_V1 */}
+                    <div className="lw-field">
+                        <label>Requested worker policy</label>
+
+                        <strong>
+                            {!preferences
+                                ? "Unavailable"
+                                : preferences.adaptiveWorkers
+                                    ? "Force adaptive"
+                                    : "Engine default"}
+                        </strong>
+
+                        <small className="lw-note">
+                            Worker counts are resolved by the selected
+                            engine at launch. Actual scheduling may
+                            depend on CPU topology and engine version.
+                        </small>
+
+                        <small className="lw-note">
+                            This preference does not enable experimental
+                            GPU optimizations.
+                        </small>
+                    </div>
+
                     {([
                         [
                             "asyncCompute",
@@ -520,12 +1019,43 @@ export default function LauncherWorkspace({
                         </small>
                     )}
 
-                    {graphicsFields(performanceOptions)}
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={performanceTab !== "frame"}
+                    >
+                        {profileSelector}
+                        {graphicsFields(performanceOptions)}
+                    </div>
                 </>
             )}
 
             {page === "Diagnostics" && (
                 <>
+                    {profileSelector}
+
+                    <div className="gkx-tabbar">
+                        {([
+                            ["analysis", "Performance analysis"],
+                            ["logs", "Runtime logs"],
+                        ] as const).map(([key, title]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                disabled={busy}
+                                aria-pressed={diagnosticsTab === key}
+                                onClick={() => setDiagnosticsTab(key)}
+                            >
+                                {title}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={diagnosticsTab !== "logs"}
+                    >
                     <div className="lw-log">
                         <strong>Launcher startup log</strong>
 
@@ -552,13 +1082,31 @@ export default function LauncherWorkspace({
                         )}
                     </div>
 
-                    {profileSelector}
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={diagnosticsTab !== "analysis"}
+                    >
+                    {/* GOLDKUSTE_DIAGNOSTICS_INTEGRATION_V1 */}
+                    <RuntimeDiagnosticsPanel
+                        key={selected}
+                        profileId={selected}
+                        disabled={locked}
+                        onBusyChange={setBusy}
+                    />
 
                     <div className="lw-note">
                         F9 opens the performance overlay.
                         F10 opens the engine settings menu.
                     </div>
 
+                    </div>
+
+                    <div
+                        className="gkx-stack"
+                        hidden={diagnosticsTab !== "logs"}
+                    >
                     {selected && (
                         <button
                             className="lw-button"
@@ -584,6 +1132,7 @@ export default function LauncherWorkspace({
                             )}
                         </div>
                     )}
+                    </div>
                 </>
             )}
 

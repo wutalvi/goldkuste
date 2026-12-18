@@ -247,7 +247,7 @@ pub async fn download_engine_package(
     }
 
     let client = reqwest::Client::builder()
-        .user_agent("Goldkuste-Launcher/1.0.0-alpha.1")
+        .user_agent("Goldkuste-Launcher/1.0.0")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))

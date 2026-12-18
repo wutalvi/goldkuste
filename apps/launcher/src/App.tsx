@@ -8,7 +8,7 @@ import { useHardware, formatGiB } from "./hooks/useHardware";
 
 import goldkusteVI from "./assets/branding/goldkuste-vi.png";
 import goldkusteWordmark from "./assets/branding/goldkuste-wordmark.png";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -22,19 +22,22 @@ import "./neon.css";
 import "./NeonLayout.css";
 import "./HeroArtwork.css";
 import "./Hardware.css";
+import "./CinematicNUI.css";
 
 const navigation = [
-  { name: "Overview", icon: LayoutDashboard },
-  { name: "Graphics", icon: Monitor },
-  { name: "Performance", icon: Gauge },
-  { name: "Game files", icon: FolderOpen },
-  { name: "Diagnostics", icon: Activity },
-  { name: "Updates", icon: Download },
-  { name: "Settings", icon: Settings },
+  { name: "Overview", icon: LayoutDashboard, group: "PLAY" },
+  { name: "Game files", icon: FolderOpen, group: "" },
+  { name: "Graphics", icon: Monitor, group: "OPTIMIZE" },
+  { name: "Performance", icon: Gauge, group: "" },
+  { name: "Hardware", icon: Cpu, group: "" },
+  { name: "Diagnostics", icon: Activity, group: "MANAGE" },
+  { name: "Updates", icon: Download, group: "" },
+  { name: "Settings", icon: Settings, group: "" },
 ];
 
 const descriptions: Record<string, string> = {
   Graphics: "Resolution, upscaling and frame generation.",
+  Hardware: "Detected system components and graphics adapters.",
   Performance: "Hardware profiles and runtime optimization.",
   "Game files": "Installation directories and file verification.",
   Diagnostics: "Performance measurements and runtime logs.",
@@ -126,9 +129,13 @@ function App() {
 
       <div className="workspace">
         <aside className="sidebar">
-          <div className="nav-heading">WORKSPACE</div>
+
           <nav aria-label="Launcher navigation">
-            {navigation.map(({ name, icon: Icon }) => (
+            {navigation.map(({ name, icon: Icon, group }) => (
+              <Fragment key={name}>
+                {group && (
+                  <div className="gkx-nav-section">{group}</div>
+                )}
               <button
                 key={name}
                 className={`nav-item ${page === name ? "active" : ""}`}
@@ -139,15 +146,16 @@ function App() {
                 <Icon size={18} strokeWidth={1.7} />
                 <span>{name}</span>
               </button>
+              </Fragment>
             ))}
           </nav>
 
           <div className="sidebar-footer">
             <div className="channel">
               <span className="channel-dot" />
-              DEVELOPMENT
+              RELEASE CHANNEL
             </div>
-            <strong>1.0.0 Alpha 2</strong>
+            <strong>Launcher 1.0.0</strong>
             <small>Developed by WUTAL</small>
           </div>
         </aside>
@@ -183,7 +191,7 @@ function App() {
                     <div className="hero-content">
 
                       <img className="hero-wordmark" src={goldkusteWordmark} alt="Goldküste" draggable={false} />
-                      <p>Performance through engineering.</p>
+
                       <div className="hero-actions">
                         <button
                           className="play-button"
@@ -317,24 +325,6 @@ function App() {
                     </section>
                   )}
 
-                  <div className="section-heading">
-                    <h3>System overview</h3>
-                    <span>{loading ? "Detecting hardware..." : hardwareError || hardware?.gpuError ? "Detection incomplete" : "Native hardware information"}</span>
-                  </div>
-
-                  <div className="hardware-grid">
-                    {hardwareCards.map(({ label, icon: Icon, value, detail }) => (
-                      <article className="hardware-card" key={label}>
-                        <div className="hardware-label">
-                          <Icon size={18} />
-                          {label}
-                        </div>
-                        <strong title={value}>{value}</strong>
-                        <small title={detail}>{detail}</small>
-                      </article>
-                    ))}
-                  </div>
-
                   <section className="status-panel">
                     <div className="status-icon"><Activity size={21} /></div>
                     <div>
@@ -361,7 +351,59 @@ function App() {
                       <ArrowUpRight size={20} />
                     </button>
                   </section>
+
+                    <div className="gkx-quick-grid">
+                      <button
+                        disabled={fileBusy || engineUpdates.installing}
+                        onClick={() => setPage("Graphics")}
+                      >
+                        <Monitor size={22} />
+                        Graphics
+                      </button>
+                      <button
+                        disabled={fileBusy || engineUpdates.installing}
+                        onClick={() => setPage("Performance")}
+                      >
+                        <Gauge size={22} />
+                        Performance
+                      </button>
+                      <button
+                        disabled={fileBusy || engineUpdates.installing}
+                        onClick={() => setPage("Diagnostics")}
+                      >
+                        <Activity size={22} />
+                        Diagnostics
+                      </button>
+                    </div>
                 </>
+              ) : page === "Hardware" ? (
+                <div className="gkx-stack">
+                  <div className="section-heading">
+                    <h3>System overview</h3>
+                    <span>{loading ? "Detecting hardware..." : hardwareError || hardware?.gpuError ? "Detection incomplete" : "Native hardware information"}</span>
+                  </div>
+
+                  <div className="hardware-grid">
+                    {hardwareCards.map(({ label, icon: Icon, value, detail }) => (
+                      <article className="hardware-card" key={label}>
+                        <div className="hardware-label">
+                          <Icon size={18} />
+                          {label}
+                        </div>
+                        <strong title={value}>{value}</strong>
+                        <small title={detail}>{detail}</small>
+                      </article>
+                    ))}
+                  </div>
+
+                  <LauncherWorkspace
+                    key={page}
+                    page={page}
+                    description={descriptions[page]}
+                    runtimeBusy={engine.busy}
+                    onBusyChange={setFileBusy}
+                  />
+                </div>
               ) : page === "Game files" ? (
                 <GameFiles
                     runtimeBusy={engine.busy}

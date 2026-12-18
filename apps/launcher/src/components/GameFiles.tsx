@@ -15,6 +15,7 @@ interface LauncherConfig {
     diagnostics: boolean;
     asyncCompute?: boolean | null;
     submitAhead?: boolean | null;
+    optimizationProfile: "A" | "B";
 }
 
 interface InstallationStatus {
@@ -41,6 +42,7 @@ export default function GameFiles({
         engineDirectory: "",
         adaptiveWorkers: false,
         diagnostics: false,
+        optimizationProfile: "B",
     });
 
     const [status, setStatus] = useState<InstallationStatus | null>(null);
@@ -129,7 +131,15 @@ export default function GameFiles({
                     return;
                 }
 
-                await invoke("save_launcher_config", { config });
+                const updated = await invoke<LauncherConfig>(
+                    "save_installation_paths",
+                    {
+                        gameDirectory: config.gameDirectory,
+                        engineDirectory: config.engineDirectory,
+                    }
+                );
+
+                setConfig(updated);
                 setMessage("Configuration saved successfully.");
             } else {
                 setMessage(

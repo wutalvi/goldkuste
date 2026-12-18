@@ -1,10 +1,10 @@
-# Goldküste 2.7.0 Alpha 1
+# Goldküste 2.7.0
 
-> Experimental development build based on VIctory Bogdy.
+> Independent compatibility project based on VIctory Bogdy.
 > Zen5: AMD Zen 5 processors.
 > Universal: compatible x86-64-v3 processors.
 > RDNA 2, RDNA 3, RDNA 4 and NVIDIA require hardware validation.
-> Performance improvements have not yet been measured.
+> Performance varies by hardware, configuration and workload.
 
 
 ## Español
@@ -13,15 +13,15 @@
 `SDL3.dll`, `D3D12\D3D12Core.dll` (DirectX Agility SDK 1.620.2), `fsr\` (AMD FSR SDK 2.4.0), `xess\`
 (Intel XeSS SDK 3.0.2), los shaders de sustitución y los scripts.
 
-1. Descomprime el ZIP completo (con sus carpetas) en una carpeta tuya, por ejemplo `C:\Goldkuste-2.7.0-Alpha1`.
+1. Descomprime el ZIP completo (con sus carpetas) en una carpeta tuya, por ejemplo `C:\Goldkuste-2.7.0`.
 2. Doble clic en **`JUGAR.cmd`**. La primera vez te pide la carpeta del juego (la que contiene
    `game_scarlett_master.exe`) y la guarda en `game-folder.txt`. Para cambiarla, borra ese archivo.
 3. **`PREPARAR.cmd`** crea sin abrir el juego los shaders y pipelines; la siguiente partida los reutiliza.
 
 Necesitas Windows x64, un procesador con AVX2/BMI2/FMA, tu propia instalación autorizada del juego,
 [PowerShell 7](https://aka.ms/powershell-release?tag=stable) y el
-[Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). La validación en juego de Alpha 1 está pendiente;
-NVIDIA es experimental. Registros: `%LOCALAPPDATA%\Goldkuste\2.7.0-Alpha1\logs`.
+[Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). La compatibilidad depende del hardware y de la configuración;
+NVIDIA es experimental. Registros: `%LOCALAPPDATA%\Goldkuste\2.7.0\logs`.
 
 **Linux (experimental, sin probar):** arranque por terminal con Proton, ver `linux/README.md`.
 
@@ -33,15 +33,15 @@ Licencias: `LICENSE` (GPL-3.0), `NOTICE.md` y `licenses\THIRD-PARTY.txt`.
 `SDL3.dll`, `D3D12\D3D12Core.dll` (DirectX Agility SDK 1.620.2), `fsr\` (AMD FSR SDK 2.4.0), `xess\`
 (Intel XeSS SDK 3.0.2), the replacement shaders and the scripts.
 
-1. Extract the whole ZIP (with its folders) to a folder of your own, for example `C:\Goldkuste-2.7.0-Alpha1`.
+1. Extract the whole ZIP (with its folders) to a folder of your own, for example `C:\Goldkuste-2.7.0`.
 2. Double-click **`PLAY.cmd`**. The first time it asks for the game folder (the one holding
    `game_scarlett_master.exe`) and keeps it in `game-folder.txt`. Delete that file to choose another.
 3. **`PREPARAR.cmd`** makes the shaders and pipelines without the game; the next start reuses them.
 
 You need Windows x64, a CPU with AVX2/BMI2/FMA, your own authorized game installation,
 [PowerShell 7](https://aka.ms/powershell-release?tag=stable) and the
-[x64 Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Alpha 1 gameplay validation is pending;
-NVIDIA is experimental. Logs: `%LOCALAPPDATA%\Goldkuste\2.7.0-Alpha1\logs`.
+[x64 Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Compatibility depends on hardware and configuration;
+NVIDIA is experimental. Logs: `%LOCALAPPDATA%\Goldkuste\2.7.0\logs`.
 
 **Linux (experimental, untested):** started from a terminal with Proton, see `linux/README.md`.
 

@@ -94,6 +94,37 @@ Alchemist measurements. Taken: Intel adapter detection, killed lanes leaving at 
 shader work, pipeline workers by memory, retired pipelines, no-op blend, exposure waits, empty top level made whole,
 one allocator a list, barycentric emulation (bary_gs.rs), ray-query committed-hit guard, LDS wave fence.
 
+## Goldkuste 2.7.0 research and adaptations
+
+Research reference: VIctory Suspect, revision
+a46857ea4c799c1c08e6fbfbc83bd669af99fe6f.
+
+Repository:
+https://git.victorybogdy.com/victory-bogdy/victory-suspect
+
+- FIX-003: staging arena capacity correction identified through
+  comparison with VIctory Suspect.
+- FIX-004: active writer shard synchronization correction identified
+  through comparison with VIctory Suspect.
+- OPT-005: heap allocation fast rejection adapted from VIctory
+  Suspect, with Goldkuste regression and equivalence tests.
+- OPT-003: independent heap kind locking inspired by VIctory
+  Suspect, whose source credits skuza-oss/vodka v0.7.7
+  (larp-gpu/src/heaps.rs, GPL-3.0).
+
+- OPT-002: pooled card constant retention, researched through
+  comparison with VIctory Suspect.
+  Goldkuste implements device-local pool ownership, bounded
+  spare retention, lifecycle validation and an opt-in runtime
+  backend preserving the original allocation path.
+
+Goldkuste implements its own dual synchronization backend,
+preserving the original global mutex in conservative mode.
+
+Independent locking remains experimental and opt-in.
+Original upstream copyright and license notices are retained.
+
+
 ## Ported code
 
 Source comments that say "Ported code: see NOTICE.md" refer to this table. Origins are given as the source
@@ -217,3 +248,30 @@ and listed in licenses\THIRD-PARTY.txt. The Visual C++ runtime is not included (
 - `crates/bogdy-ultrawide/CREDITS.txt`: VODKA's ultrawide support (launcher: Graphics > Ultrawide, or BOGDY_ULTRAWIDE=1)
 - `shaders/replace/0aa7934094794dbf.compute.hlsl`: Adapted from iws322112, LarpCity #183 via lucasreis1, bogdy-rdna #51.
 - `shaders/replace-amd/0aa7934094794dbf.compute.hlsl`: the same program, copied for the AMD set (V2.5; used only under Wine).
+
+## Goldkuste 2.7.0 Alpha 2 - VRAM accounting
+
+OPT-006 introduces an experimental cache-line-isolated
+accounting backend in Goldkuste.
+
+The implementation preserves the original compact accounting
+backend and adds independently aligned atomic counters,
+process-lifetime backend selection, lifecycle tests and
+production-path accounting benchmarks.
+
+Existing upstream notices and licensing obligations remain
+unchanged. This entry describes Goldkuste implementation work
+and does not replace existing upstream attribution.
+
+## Goldkuste 2.7.0 Alpha 2 - Optimization profile integration
+
+The Windows launcher selects Profile B by default and retains
+Profile A as a compatibility fallback. The underlying experimental
+engine backends remain opt-in.
+
+Profile integration does not alter the original upstream
+attributions, copyright statements or license obligations.
+
+Functional tests, isolated benchmarks and gameplay observations
+have distinct validation scopes. No cross-vendor compatibility
+or gameplay FPS improvement is implied by these results.

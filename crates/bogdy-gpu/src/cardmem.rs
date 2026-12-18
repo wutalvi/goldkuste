@@ -128,7 +128,7 @@ impl Figures {
         // card's own share (BOGDY_AMD_VRAM_PCT, 88% by default). Other cards:
         // upstream's target, unless BOGDY_VRAM_TARGET_PCT asks.
         let asked = target_percent().map(|pct| if guard_on() { pct.min(GUARD_TARGET_MOST) } else { pct });
-        self.target_at(asked.or_else(amd_target_percent))
+        self.target_at(asked.or_else(amd_target_percent).or_else(gk270_nv_target_percent))
     }
 
     /// [`Self::target`] with the share of the budget asked for (none: upstream's margin alone).
@@ -1205,7 +1205,20 @@ pub(crate) fn guard_on() -> bool {
         // The card is the one `crate::vendor::card` settles on once (the
         // adapter's pick, then the device's: the same card).
         let asked = parse_guard(bogdy_core::switches::var("BOGDY_VRAM_GUARD").as_deref());
-        let on = asked.unwrap_or_else(|| crate::vendor::card_vendor() == Some(crate::vendor::AMD));
+        let vendor = crate::vendor::card_vendor();
+        let experimental = std::env::var("GOLDKUSTE_NV_ADAPTIVE_VRAM")
+            .ok()
+            .as_deref() == Some("1");
+
+        let on = gk270_guard_policy(vendor, asked, experimental);
+
+        tracing::info!(
+            ?vendor,
+            ?asked,
+            experimental,
+            on,
+            "Goldkuste 2.7.0: adaptive VRAM guard policy"
+        );
         tracing::info!(
             on,
             enter_pct = GUARD_ENTER_PCT,
@@ -1220,6 +1233,56 @@ pub(crate) fn guard_on() -> bool {
 }
 
 /// `BOGDY_VRAM_GUARD`: `0`/`off` off, `1`/`on` on; anything else (or unset): by the card (AMD on).
+fn gk270_nv_target_policy(
+    vendor: Option<u32>,
+    experimental: bool,
+    guard: bool,
+) -> Option<u64> {
+    (vendor == Some(crate::vendor::NVIDIA)
+        && experimental
+        && guard)
+        .then_some(GUARD_TARGET_MOST)
+}
+
+fn gk270_nv_target_percent() -> Option<u64> {
+    static PCT: std::sync::OnceLock<Option<u64>> =
+        std::sync::OnceLock::new();
+
+    *PCT.get_or_init(|| {
+        let experimental =
+            std::env::var("GOLDKUSTE_NV_ADAPTIVE_VRAM")
+                .ok()
+                .as_deref() == Some("1");
+
+        let pct = gk270_nv_target_policy(
+            crate::vendor::card_vendor(),
+            experimental,
+            guard_on(),
+        );
+
+        if let Some(pct) = pct {
+            tracing::info!(
+                pct,
+                "Goldkuste 2.7.0: NVIDIA experimental VRAM target"
+            );
+        }
+
+        pct
+    })
+}
+
+fn gk270_guard_policy(
+    vendor: Option<u32>,
+    explicit: Option<bool>,
+    nv_experimental: bool,
+) -> bool {
+    explicit.unwrap_or_else(|| {
+        vendor == Some(crate::vendor::AMD)
+            || (nv_experimental
+                && vendor == Some(crate::vendor::NVIDIA))
+    })
+}
+
 fn parse_guard(value: Option<&str>) -> Option<bool> {
     match value?.trim().to_ascii_lowercase().as_str() {
         "0" | "off" | "false" | "no" => Some(false),
@@ -1335,5 +1398,178 @@ mod vram_guard_tests {
         // 16 GB in bytes: no overflow.
         let budget = 15_400u64 << 20;
         assert_eq!(guard_step(false, budget / 100 * 97, budget), (true, true));
+    }
+}
+
+#[cfg(test)]
+mod gk270_adaptive_guard_tests {
+    use super::*;
+    use crate::vendor::{AMD, NVIDIA};
+
+    #[test]
+    fn amd_default_remains_enabled() {
+        for experimental in [false, true] {
+            assert!(gk270_guard_policy(
+                Some(AMD), None, experimental
+            ));
+        }
+    }
+
+    #[test]
+    fn nvidia_default_remains_disabled() {
+        assert!(!gk270_guard_policy(
+            Some(NVIDIA), None, false
+        ));
+    }
+
+    #[test]
+    fn nvidia_experimental_guard_is_enabled() {
+        assert!(gk270_guard_policy(
+            Some(NVIDIA), None, true
+        ));
+    }
+
+    #[test]
+    fn intel_and_unknown_are_unchanged() {
+        for vendor in [Some(0x8086), Some(0), None] {
+            for experimental in [false, true] {
+                assert!(!gk270_guard_policy(
+                    vendor, None, experimental
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_configuration_has_priority() {
+        for vendor in [
+            Some(AMD),
+            Some(NVIDIA),
+            Some(0x8086),
+            None,
+        ] {
+            for experimental in [false, true] {
+                assert!(gk270_guard_policy(
+                    vendor, Some(true), experimental
+                ));
+
+                assert!(!gk270_guard_policy(
+                    vendor, Some(false), experimental
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn experimental_guard_preserves_hysteresis() {
+        let budget = 1000u64;
+
+        assert_eq!(
+            guard_step(false, 900, budget),
+            (false, false)
+        );
+
+        assert_eq!(
+            guard_step(false, 901, budget),
+            (true, true)
+        );
+
+        assert_eq!(
+            guard_step(true, 850, budget),
+            (true, false)
+        );
+
+        assert_eq!(
+            guard_step(true, 849, budget),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn missing_budget_preserves_guard_state() {
+        assert_eq!(
+            guard_step(false, u64::MAX, 0),
+            (false, false)
+        );
+
+        assert_eq!(
+            guard_step(true, u64::MAX, 0),
+            (true, false)
+        );
+    }
+}
+
+#[cfg(test)]
+mod gk270_nv_target_tests {
+    use super::*;
+    use crate::vendor::{AMD, NVIDIA};
+
+    #[test]
+    fn default_target_is_unchanged() {
+        for vendor in [Some(AMD), Some(NVIDIA), Some(0x8086), None] {
+            for guard in [false, true] {
+                assert_eq!(
+                    gk270_nv_target_policy(vendor, false, guard),
+                    None
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn experimental_nvidia_uses_guard_target() {
+        assert_eq!(
+            gk270_nv_target_policy(Some(NVIDIA), true, true),
+            Some(GUARD_TARGET_MOST)
+        );
+    }
+
+    #[test]
+    fn disabled_guard_disables_experimental_target() {
+        assert_eq!(
+            gk270_nv_target_policy(Some(NVIDIA), true, false),
+            None
+        );
+    }
+
+    #[test]
+    fn experimental_target_does_not_affect_other_vendors() {
+        for vendor in [Some(AMD), Some(0x8086), None] {
+            for guard in [false, true] {
+                assert_eq!(
+                    gk270_nv_target_policy(vendor, true, guard),
+                    None
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn target_respects_original_budget_arithmetic() {
+        for budget in [
+            0u64,
+            1,
+            4 << 30,
+            8 << 30,
+            12 << 30,
+            16 << 30,
+            24 << 30,
+            u64::MAX,
+        ] {
+            let figures = Figures {
+                budget,
+                system: budget,
+                used: 0,
+            };
+
+            let share = gk270_nv_target_policy(
+                Some(NVIDIA), true, true
+            );
+
+            let target = figures.target_at(share);
+
+            assert!(target <= figures.target_at(None));
+            assert!(target <= budget / 100 * GUARD_TARGET_MOST);
+        }
     }
 }

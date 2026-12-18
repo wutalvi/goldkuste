@@ -3715,3 +3715,346 @@ mod copy_source_layout_tests {
         assert_eq!(rtv_kind(D3D12_RESOURCE_DIMENSION_BUFFER, false), None);
     }
 }
+
+const SYNC_CLEAR_UAV: u32 = 0x8000;
+const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
+
+
+// Scoped card-copy barriers adapted from Suspect 1.0.0,
+// reference a46857e. Experimental NVIDIA path.
+// Goldkuste retains its original barriers and pooled constants.
+
+pub(crate) fn card_copy_scoped() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let asked = parse_card_copy_barriers(bogdy_core::switches::var("BOGDY_CARD_COPY_BARRIERS").as_deref());
+        let on = card_copy_wanted(asked, crate::vendor::card_vendor());
+        tracing::info!(
+            on,
+            asked = ?asked,
+            "copies of list constants on the card: scoped enhanced buffer barriers (BOGDY_CARD_COPY_BARRIERS; \
+             default off; NVIDIA only)"
+        );
+        on
+    })
+}
+
+fn parse_card_copy_barriers(value: Option<&str>) -> Option<bool> {
+    match value?.trim().to_ascii_lowercase().as_str() {
+        "0" | "off" | "false" | "no" => Some(false),
+        "1" | "on" | "true" | "yes" => Some(true),
+        _ => None,
+    }
+}
+
+fn card_copy_wanted(asked: Option<bool>, vendor: Option<u32>) -> bool {
+    asked == Some(true) && vendor == Some(crate::vendor::NVIDIA)
+}
+
+fn card_copy_barriers_before(
+    compute: bool,
+    src: Option<*mut core::ffi::c_void>,
+    dst: *mut core::ffi::c_void,
+    dst_was_readable: bool,
+) -> ([Buffer; 2], usize) {
+    let shader_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_ALL_SHADING };
+    // A direct list's root and table descriptors are DATA_STATIC_WHILE_SET_AT_EXECUTE:
+    // their reads need SYNC_DRAW besides the shader stages.
+    let dst_read_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_DRAW | SYNC_ALL_SHADING };
+    let writer_sync = shader_sync | SYNC_CLEAR_UAV | SYNC_COPY;
+    let writer_access = ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST;
+    let mut barriers = [Buffer { sync: [0, 0], access: [0, 0], resource: dst, offset: 0, size: u64::MAX }; 2];
+    let mut count = 0;
+    if dst_was_readable {
+        barriers[count] = Buffer {
+            sync: [dst_read_sync, SYNC_COPY],
+            access: [ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE, ACCESS_COPY_DEST],
+            resource: dst,
+            offset: 0,
+            size: u64::MAX,
+        };
+        count += 1;
+    }
+    if let Some(src) = src {
+        barriers[count] = Buffer {
+            sync: [writer_sync, SYNC_COPY],
+            access: [writer_access, ACCESS_COPY_SOURCE],
+            resource: src,
+            offset: 0,
+            size: u64::MAX,
+        };
+        count += 1;
+    }
+    (barriers, count)
+}
+
+fn card_copy_barriers_after(
+    compute: bool,
+    src: Option<*mut core::ffi::c_void>,
+    dst: *mut core::ffi::c_void,
+) -> ([Buffer; 2], usize) {
+    let shader_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_ALL_SHADING };
+    let dst_read_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_DRAW | SYNC_ALL_SHADING };
+    let writer_sync = shader_sync | SYNC_CLEAR_UAV | SYNC_COPY;
+    let writer_access = ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST;
+    let mut barriers = [Buffer {
+        sync: [SYNC_COPY, dst_read_sync],
+        access: [ACCESS_COPY_DEST, ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE],
+        resource: dst,
+        offset: 0,
+        size: u64::MAX,
+    }; 2];
+    let mut count = 1;
+    if let Some(src) = src {
+        barriers[count] = Buffer {
+            sync: [SYNC_COPY, writer_sync],
+            access: [ACCESS_COPY_SOURCE, writer_access],
+            resource: src,
+            offset: 0,
+            size: u64::MAX,
+        };
+        count += 1;
+    }
+    (barriers, count)
+}
+
+pub(crate) fn card_copy_before(list: &HostList, src: Option<&ID3D12Resource>, dst: &ID3D12Resource, dst_was_readable: bool) {
+    let (barriers, count) =
+        card_copy_barriers_before(list.compute, src.map(Interface::as_raw), dst.as_raw(), dst_was_readable);
+    if count > 0 {
+        record_buffers(list, &barriers[..count]);
+    }
+}
+
+pub(crate) fn card_copy_after(list: &HostList, src: Option<&ID3D12Resource>, dst: &ID3D12Resource) {
+    let (barriers, count) = card_copy_barriers_after(list.compute, src.map(Interface::as_raw), dst.as_raw());
+    record_buffers(list, &barriers[..count]);
+}
+
+fn record_buffers(list: &HostList, barriers: &[Buffer]) {
+    #[cfg(feature = "diagnostics")]
+    list.note_op(|| format!("wait (ours, copy of list constants on the card): {} buffer barriers", barriers.len()));
+    record_buffer_group(&list.list7, barriers);
+}
+
+fn record_buffer_group(list7: &ID3D12GraphicsCommandList7, barriers: &[Buffer]) {
+    let group = D3D12_BARRIER_GROUP {
+        Type: D3D12_BARRIER_TYPE_BUFFER,
+        NumBarriers: barriers.len() as u32,
+        Anonymous: D3D12_BARRIER_GROUP_0 { pBufferBarriers: barriers.as_ptr().cast() },
+    };
+    // SAFETY: an open list; `Buffer` has `D3D12_BUFFER_BARRIER`'s layout, and
+    // the caller holds the resources and the slice through the call.
+    unsafe { list7.Barrier(&[group]) };
+}
+
+#[cfg(test)]
+mod card_copy_tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires a D3D12 device"]
+    fn should_copy_through_scoped_card_copy_barriers_on_this_machines_card() {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Graphics::Direct3D12::*;
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+        use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+        const SIZE: u64 = 4096;
+        let host = crate::host::host().expect("D3D12 host");
+        let device = &host.device;
+        let buffer = |kind, flags, state| -> ID3D12Resource {
+            let heap = D3D12_HEAP_PROPERTIES { Type: kind, ..Default::default() };
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Width: SIZE,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                Flags: flags,
+                ..Default::default()
+            };
+            let mut made: Option<ID3D12Resource> = None;
+            // SAFETY: plain creation of a buffer.
+            unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made) }
+                .expect("buffer");
+            made.expect("buffer")
+        };
+        for compute in [false, true] {
+            let kind = if compute { D3D12_COMMAND_LIST_TYPE_COMPUTE } else { D3D12_COMMAND_LIST_TYPE_DIRECT };
+            let upload = buffer(D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+            let uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+            let shadow = buffer(D3D12_HEAP_TYPE_DEFAULT, uav, D3D12_RESOURCE_STATE_COMMON);
+            let slab = buffer(D3D12_HEAP_TYPE_DEFAULT, uav, D3D12_RESOURCE_STATE_COMMON);
+            let readback = buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+            let pattern: Vec<u8> = (0..SIZE).map(|i| (i * 7 + u64::from(compute)) as u8).collect();
+            // SAFETY: live objects of this device; the list is recorded, run and
+            // waited for before anything it names is let go or read back.
+            unsafe {
+                let mut ptr = std::ptr::null_mut();
+                upload.Map(0, None, Some(&mut ptr)).expect("map");
+                std::ptr::copy_nonoverlapping(pattern.as_ptr(), ptr.cast::<u8>(), pattern.len());
+                upload.Unmap(0, None);
+                let queue: ID3D12CommandQueue =
+                    device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: kind, ..Default::default() }).expect("queue");
+                let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(kind).expect("allocator");
+                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, kind, &alloc, None).expect("list");
+                let list7: ID3D12GraphicsCommandList7 = list.cast().expect("list7");
+                // The shadow written on the card first (a copy: one of the GPU's buffer writers).
+                list.CopyBufferRegion(&shadow, 0, &upload, 0, SIZE);
+                // Two copies into the slab, as a list does: fresh, then already readable.
+                for (at, readable) in [(0u64, false), (256, true)] {
+                    let (b, n) = card_copy_barriers_before(compute, Some(shadow.as_raw()), slab.as_raw(), readable);
+                    if n > 0 {
+                        record_buffer_group(&list7, &b[..n]);
+                    }
+                    list.CopyBufferRegion(&slab, at, &shadow, at * 2, 256);
+                    let (b, n) = card_copy_barriers_after(compute, Some(shadow.as_raw()), slab.as_raw());
+                    record_buffer_group(&list7, &b[..n]);
+                }
+                let read_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_DRAW | SYNC_ALL_SHADING };
+                record_buffer_group(&list7, &[Buffer {
+                    sync: [read_sync, SYNC_COPY],
+                    access: [ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE, ACCESS_COPY_SOURCE],
+                    resource: slab.as_raw(),
+                    offset: 0,
+                    size: u64::MAX,
+                }]);
+                list.CopyBufferRegion(&readback, 0, &slab, 0, 512);
+                list.Close().expect("close");
+                queue.ExecuteCommandLists(&[Some(list.cast().expect("command list"))]);
+                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("fence");
+                let event = CreateEventW(None, false, false, None).expect("event");
+                queue.Signal(&fence, 1).expect("signal");
+                fence.SetEventOnCompletion(1, event).expect("fence event");
+                WaitForSingleObject(event, INFINITE);
+                let _ = CloseHandle(event);
+                device.GetDeviceRemovedReason().expect("the device is still there");
+                let mut ptr = std::ptr::null_mut();
+                readback.Map(0, None, Some(&mut ptr)).expect("map read-back");
+                let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), 512);
+                assert_eq!(&bytes[..256], &pattern[..256], "compute={compute}: the fresh slab's copy");
+                assert_eq!(&bytes[256..512], &pattern[512..768], "compute={compute}: the readable slab's copy");
+                readback.Unmap(0, None);
+            }
+        }
+    }
+
+    #[test]
+    fn should_turn_scoped_card_copies_on_only_when_asked_on_an_nvidia_card() {
+        assert_eq!(parse_card_copy_barriers(None), None);
+        assert_eq!(parse_card_copy_barriers(Some(" ON ")), Some(true));
+        assert_eq!(parse_card_copy_barriers(Some("0")), Some(false));
+        assert_eq!(parse_card_copy_barriers(Some("maybe")), None);
+        let nvidia = Some(crate::vendor::NVIDIA);
+        assert!(card_copy_wanted(Some(true), nvidia));
+        assert!(!card_copy_wanted(None, nvidia), "off by default");
+        assert!(!card_copy_wanted(Some(false), nvidia));
+        assert!(!card_copy_wanted(Some(true), Some(0x1002)));
+        assert!(!card_copy_wanted(Some(true), Some(0x8086)));
+        assert!(!card_copy_wanted(Some(true), None));
+    }
+
+    #[test]
+    fn should_scope_card_copy_barriers_to_buffer_writers_without_a_full_drain() {
+        let src = 0x1000usize as *mut core::ffi::c_void;
+        let dst = 0x2000usize as *mut core::ffi::c_void;
+        let readable = ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE;
+        let writer_access = ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST;
+        for (compute, shader_sync, read_sync) in
+            [(false, SYNC_ALL_SHADING, SYNC_DRAW | SYNC_ALL_SHADING), (true, SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING)]
+        {
+            let writer_sync = shader_sync | SYNC_CLEAR_UAV | SYNC_COPY;
+            assert_eq!(writer_sync & SYNC_ALL, 0);
+            assert_eq!(read_sync & SYNC_ALL, 0);
+
+            // A fresh buffer: only the shadow is waited for.
+            let (before, n) = card_copy_barriers_before(compute, Some(src), dst, false);
+            assert_eq!(n, 1);
+            assert_eq!(before[0].resource, src);
+            assert_eq!(before[0].sync, [writer_sync, SYNC_COPY]);
+            assert_eq!(before[0].access, [writer_access, ACCESS_COPY_SOURCE]);
+
+            // A buffer shaders of this list may read: both.
+            let (before, n) = card_copy_barriers_before(compute, Some(src), dst, true);
+            assert_eq!(n, 2);
+            assert_eq!(before[0].resource, dst);
+            assert_eq!(before[0].sync, [read_sync, SYNC_COPY]);
+            assert_eq!(before[0].access, [readable, ACCESS_COPY_DEST]);
+            assert_eq!(before[1].resource, src);
+
+            // No source and a fresh buffer: nothing to wait for.
+            assert_eq!(card_copy_barriers_before(compute, None, dst, false).1, 0);
+
+            // After: the buffer readable, the shadow back to its writers.
+            let (after, n) = card_copy_barriers_after(compute, Some(src), dst);
+            assert_eq!(n, 2);
+            assert_eq!(after[0].resource, dst);
+            assert_eq!(after[0].sync, [SYNC_COPY, read_sync]);
+            assert_eq!(after[0].access, [ACCESS_COPY_DEST, readable]);
+            assert_eq!(after[1].resource, src);
+            assert_eq!(after[1].sync, [SYNC_COPY, writer_sync]);
+            assert_eq!(after[1].access, [ACCESS_COPY_SOURCE, writer_access]);
+            assert_eq!(card_copy_barriers_after(compute, None, dst).1, 1);
+        }
+    }
+
+    #[test]
+    fn should_keep_compute_list_card_copy_syncs_valid_on_a_compute_queue() {
+        // SYNC_DRAW and the graphics shader stages are invalid on a compute list.
+        for (barriers, n) in [
+            card_copy_barriers_before(true, Some(0x10usize as _), 0x20usize as _, true),
+            card_copy_barriers_after(true, Some(0x10usize as _), 0x20usize as _),
+        ] {
+            for b in &barriers[..n] {
+                for sync in b.sync {
+                    assert_eq!(sync & SYNC_DRAW, 0);
+                    assert_eq!(sync & !(SYNC_COMPUTE_SHADING | SYNC_CLEAR_UAV | SYNC_COPY), 0, "{sync:#x}");
+                }
+            }
+        }
+    }
+}
+
+/// The title's compute program `CS_DistanceWindowEmissivesCulling`.
+const WINDOW_CULLING: &str = "a1f6cdf8874960a9";
+
+/// The wait after a dispatch of `hash`: the culling of distant lit windows
+/// writes the list of those seen and their draw arguments, and no barrier
+/// follows it before they are read. Reported on AMD cards as windows that
+/// flicker at night; the cause and this barrier are mynzjerko's (VIctory
+/// Bogdy PR 72, after larpcity/larp#5243).
+fn window_waits(on: bool, hash: &str) -> Option<Global> {
+    (on && hash.eq_ignore_ascii_case(WINDOW_CULLING)).then_some(Global {
+        sync: [SYNC_COMPUTE_SHADING, SYNC_ALL],
+        access: [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON],
+    })
+}
+
+/// [`window_waits`] recorded into `list` after a dispatch. Off unless
+/// `BOGDY_NV_WINDOW_WAIT=1` on an NVIDIA card (`crate::nvonly`).
+pub(crate) fn window_wait(list: &HostList, hash: &str) {
+    let Some(global) = window_waits(crate::nvonly::window_wait(), hash) else { return };
+    #[cfg(feature = "diagnostics")]
+    {
+        list.note_op(|| format!("wait (ours, after the window culling): global {}", global.text()));
+        other_barrier(list);
+    }
+    list.note_gpu_barrier_work();
+    list.bump_indirect_epoch();
+    record(&list.list7, &[global], &[]);
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    FIRST.call_once(|| tracing::info!("window culling: what it writes is ordered before what reads it"));
+}
+
+#[cfg(test)]
+#[test]
+fn window_waits_are_for_one_program_and_only_when_asked() {
+    let wait = window_waits(true, "A1F6CDF8874960A9").expect("the culling's");
+    assert_eq!(wait.sync, [SYNC_COMPUTE_SHADING, SYNC_ALL]);
+    assert_eq!(wait.access, [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON]);
+    assert!(window_waits(true, EXPOSURE_SUMS).is_none());
+    assert!(window_waits(false, WINDOW_CULLING).is_none());
+}

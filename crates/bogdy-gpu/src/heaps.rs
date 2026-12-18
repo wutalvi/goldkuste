@@ -106,6 +106,61 @@ pub(crate) enum Kind {
 /// How many [`Kind`]s there are.
 const KINDS: usize = 6;
 
+/// Independent heap locks, experimental runtime policy.
+#[cfg(test)]
+struct HeapKindLocks<T> {
+    pools: [Mutex<T>; KINDS],
+    global: Mutex<()>,
+}
+
+#[cfg(test)]
+impl<T> HeapKindLocks<T> {
+    fn new(mut make: impl FnMut(usize) -> T) -> Self {
+        Self {
+            pools: std::array::from_fn(|i| Mutex::new(make(i))),
+            global: Mutex::new(()),
+        }
+    }
+
+    fn lock(&self, kind: Kind, independent: bool) -> HeapKindGuard<'_, T> {
+        let global = (!independent).then(|| {
+            self.global.lock().unwrap_or_else(|e| e.into_inner())
+        });
+
+        let pool = self.pools[kind as usize]
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        HeapKindGuard {
+            pool,
+            _global: global,
+        }
+    }
+}
+
+#[cfg(test)]
+struct HeapKindGuard<'a, T> {
+    pool: std::sync::MutexGuard<'a, T>,
+    _global: Option<std::sync::MutexGuard<'a, ()>>,
+}
+
+#[cfg(test)]
+impl<T> std::ops::Deref for HeapKindGuard<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.pool
+    }
+}
+
+#[cfg(test)]
+impl<T> std::ops::DerefMut for HeapKindGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.pool
+    }
+}
+
+
 /// A heap's size on a card with under [`SMALL_CARD`] of its own memory. A
 /// heap goes back only when every piece of it is free, and the buffers a
 /// frame makes come and go a few megabytes at a time: half the size lets a
@@ -248,6 +303,66 @@ unsafe impl Send for Pool {}
 
 static POOLS: Mutex<[Pool; KINDS]> = Mutex::new([const { Pool { heaps: Vec::new(), growth: Growth::Ready } }; KINDS]);
 
+/// Experimental per-kind backend. Only selected at process startup
+/// through the immutable heap_kind_locks runtime policy.
+static KIND_POOLS: [Mutex<Pool>; KINDS] = [
+    const {
+        Mutex::new(Pool {
+            heaps: Vec::new(),
+            growth: Growth::Ready,
+        })
+    };
+    KINDS
+];
+
+/// A single pool held through either synchronization backend.
+enum PoolGuard {
+    Global {
+        pools: std::sync::MutexGuard<'static, [Pool; KINDS]>,
+        index: usize,
+    },
+    Independent(std::sync::MutexGuard<'static, Pool>),
+}
+
+impl std::ops::Deref for PoolGuard {
+    type Target = Pool;
+
+    fn deref(&self) -> &Pool {
+        match self {
+            Self::Global { pools, index } => &pools[*index],
+            Self::Independent(pool) => pool,
+        }
+    }
+}
+
+impl std::ops::DerefMut for PoolGuard {
+    fn deref_mut(&mut self) -> &mut Pool {
+        match self {
+            Self::Global { pools, index } => &mut pools[*index],
+            Self::Independent(pool) => pool,
+        }
+    }
+}
+
+#[inline]
+fn lock_pool(kind: Kind) -> PoolGuard {
+    let index = kind as usize;
+
+    if crate::perf_flags::heap_kind_locks() {
+        PoolGuard::Independent(
+            KIND_POOLS[index]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        )
+    } else {
+        PoolGuard::Global {
+            pools: pools(),
+            index,
+        }
+    }
+}
+
+
 /// Buffers placed, buffers given back, pieces lost (a buffer that took no
 /// private data), heaps released.
 static COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
@@ -255,6 +370,24 @@ static COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 fn pools() -> std::sync::MutexGuard<'static, [Pool; KINDS]> {
     POOLS.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+/// Visit selected pools while preserving the original global lock scope
+/// in conservative mode. Independent mode holds one pool at a time.
+fn visit_pools(kinds: &[Kind], mut visit: impl FnMut(Kind, &mut Pool)) {
+    if crate::perf_flags::heap_kind_locks() {
+        for &kind in kinds {
+            let mut pool = lock_pool(kind);
+            visit(kind, &mut pool);
+        }
+    } else {
+        let mut all = pools();
+
+        for &kind in kinds {
+            visit(kind, &mut all[kind as usize]);
+        }
+    }
+}
+
 
 // Adapted from iPixzl/bogdy's upload burst handling. Keep BOGDY's
 // five independent heap kinds, variable sizes and card pressure policy.
@@ -272,6 +405,43 @@ fn needs_room(pool: &Pool) -> bool {
         && pool.heaps.iter().flatten().flat_map(|h| h.free.values()).map(|n| n / MOST).sum::<u64>() < 2
 }
 
+/// NVIDIA upload prefill policy, adapted from Suspect 1.0.0.
+/// Upstream origin: VODKA v0.7.3 (8ae22b0), GPL-3.0.
+/// Goldkuste retains its independent heap locks and growth policy.
+fn gk270_nv_prefill_rule(
+    vendor: Option<u32>,
+    value: Option<&str>,
+) -> bool {
+    vendor == Some(crate::vendor::NVIDIA)
+        && value.is_some_and(|v| matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "on" | "true" | "yes"
+        ))
+}
+
+fn gk270_nv_upload_prefill() -> bool {
+    static ON: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+
+    *ON.get_or_init(|| {
+        let vendor = crate::vendor::card_vendor();
+
+        if vendor != Some(crate::vendor::NVIDIA) {
+            return false;
+        }
+
+        let asked = std::env::var("BOGDY_NV_UPLOAD_PREFILL").ok();
+        let on = gk270_nv_prefill_rule(vendor, asked.as_deref());
+
+        tracing::info!(
+            on,
+            "Goldkuste: NVIDIA upload prefill (experimental)"
+        );
+
+        on
+    })
+}
+
 fn request_growth(device: &ID3D12Device) {
     use std::sync::{OnceLock, mpsc};
     static WORKER: OnceLock<Option<mpsc::SyncSender<()>>> = OnceLock::new();
@@ -281,7 +451,7 @@ fn request_growth(device: &ID3D12Device) {
         let work = move || {
             while rx.recv().is_ok() {
                 let Some(_growth) = UPLOAD_GROWTH.begin(UPLOAD_WAIT) else { continue };
-                let needed = needs_room(&pools()[Kind::Upload as usize]);
+                let needed = needs_room(&lock_pool(Kind::Upload));
                 if needed {
                     let _ = grow(&device, Kind::Upload, 0);
                 }
@@ -315,8 +485,8 @@ pub(crate) fn second() {
     let now = crate::host::now_ms();
     let mut retired = Vec::new();
     {
-        let mut pools = pools();
-        let pool = &mut pools[Kind::Upload as usize];
+        let mut guard = lock_pool(Kind::Upload);
+        let pool = &mut *guard;
         let empty = pool.heaps.iter().flatten().filter(|h| h.empty()).count();
         for slot in &mut pool.heaps {
             if slot.as_ref().is_some_and(|h| h.empty() && trim_upload(empty, h.empty_since, now, pressure)) {
@@ -424,6 +594,22 @@ fn retire_returned(kind: Kind, released: Option<Heap>) {
     }
 }
 
+/// Reject heaps without enough total free space before scanning ranges.
+#[inline]
+fn first_free_piece(
+    free: &BTreeMap<u64, u64>,
+    free_bytes: u64,
+    len: u64,
+) -> Option<(u64, u64)> {
+    if free_bytes < len {
+        return None;
+    }
+
+    free.iter()
+        .find(|&(_, &n)| n >= len)
+        .map(|(&at, &n)| (at, n))
+}
+
 /// A piece of `len` bytes of a heap of `kind`: the heap, its number and the
 /// offset. Taken from the fullest heap with a free piece that long (module
 /// comment, "Heaps go back"), first fit within it; a heap is made when none
@@ -439,17 +625,18 @@ fn retire_returned(kind: Kind, released: Option<Heap>) {
 #[track_caller]
 fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usize, u64)> {
     let one = crate::perf_flags::heap_grow_one();
+    let any_size = one && kind == Kind::Upload && gk270_nv_upload_prefill();
     // Some(None) is a refusal, not a request for more space.
     let available = || {
-        let mut pools = pools();
-        let pool = &mut pools[kind as usize];
+        let mut guard = lock_pool(kind);
+        let pool = &mut *guard;
         let fullest = pool
             .heaps
             .iter()
             .enumerate()
             .filter_map(|(i, h)| {
                 let h = h.as_ref()?;
-                let (&at, &n) = h.free.iter().find(|&(_, &n)| n >= len)?;
+                let (at, n) = first_free_piece(&h.free, h.free_bytes, len)?;
                 Some((h.free_bytes, i, at, n))
             })
             .min_by_key(|&(free, ..)| free);
@@ -463,14 +650,14 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
             h.free_bytes -= len;
             h.empty_since = None;
             let result = (h.heap.clone(), i, at);
-            let ahead = one && kind == Kind::Upload && len >= MOST / 2 && needs_room(pool);
+            let ahead = one && kind == Kind::Upload && (any_size || len >= MOST / 2) && needs_room(pool);
             return Some(Some((result, ahead)));
         }
         (pool.growth != Growth::Ready && !pool.growth.allowed(crate::host::now_ms())).then_some(None)
     };
     let make = || {
         let made = grow(device, kind, len)?;
-        let ahead = one && kind == Kind::Upload && len >= MOST / 2 && heap_size_of(kind) - len < 2 * MOST;
+        let ahead = one && kind == Kind::Upload && (any_size || len >= MOST / 2) && heap_size_of(kind) - len < 2 * MOST;
         Some((made, ahead))
     };
     let (piece, ahead) = take_or_grow(kind, one, available, make)?;
@@ -538,12 +725,12 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         if len == 0 {
             return None;
         }
-        let mut pools = pools();
-        let pool = &mut pools[kind as usize];
+        let mut guard = lock_pool(kind);
+        let pool = &mut *guard;
         let previous = pool.growth;
         pool.growth = previous.failed(error, crate::host::now_ms());
         let state = pool.growth;
-        drop(pools);
+        drop(guard);
         if previous == Growth::Ready || (previous != state && state == Growth::Unsupported) {
             tracing::warn!(kind = kind as usize, ?error, ?state, "heap growth failed, falling back to committed buffers");
         }
@@ -556,7 +743,7 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         let Some(span) = span_of(device, &heap, size) else {
             crate::hostmem::heap_of_pieces_gone(kind.place(), size);
             if len != 0 {
-                pools()[kind as usize].growth = Growth::Unsupported;
+                lock_pool(kind).growth = Growth::Unsupported;
                 tracing::warn!("zeroed placed buffers: a heap could not be mapped: committed from now on");
             }
             return None;
@@ -570,8 +757,8 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         free.insert(len, free_bytes);
     }
     let made = Heap { span, heap: heap.clone(), size, free, free_bytes, empty_since: (len == 0).then(crate::host::now_ms) };
-    let mut pools = pools();
-    let pool = &mut pools[kind as usize];
+    let mut guard = lock_pool(kind);
+    let pool = &mut *guard;
     if len != 0 && matches!(pool.growth, Growth::RetryAfter(_)) {
         pool.growth = Growth::Ready;
     }
@@ -600,8 +787,8 @@ fn give(kind: Kind, heap: usize, at: u64, len: u64) {
 fn put_back(kind: Kind, heap: usize, mut at: u64, mut len: u64) {
     let retain = kind == Kind::Upload && crate::perf_flags::upload_heap_retain();
     let released = {
-        let mut pools = pools();
-        let pool = &mut pools[kind as usize];
+        let mut guard = lock_pool(kind);
+        let pool = &mut *guard;
         let Some(Some(h)) = pool.heaps.get_mut(heap) else { return };
         h.free_bytes += len;
         if let Some((&before, &n)) = h.free.range(..at).next_back()
@@ -669,9 +856,8 @@ pub(crate) fn trim_idle_card_spare() {
     let idle_ms = if over_budget { OVER_BUDGET_IDLE_MS } else { SPARE_IDLE_MS };
     let mut released: Vec<(Kind, Heap)> = Vec::new();
     {
-        let mut pools = pools();
-        for kind in [Kind::Card, Kind::CardTilesFixed, Kind::Zeroed] {
-            for slot in &mut pools[kind as usize].heaps {
+        visit_pools(&[Kind::Card, Kind::CardTilesFixed, Kind::Zeroed], |kind, pool| {
+            for slot in &mut pool.heaps {
                 if slot.as_ref().is_some_and(|h| spare_idle_for(h.empty_since, now, idle_ms))
                     && let Some(h) = slot.take()
                 {
@@ -681,7 +867,7 @@ pub(crate) fn trim_idle_card_spare() {
                     }
                 }
             }
-        }
+        });
     }
     for (kind, h) in released {
         release(kind, Some(h));
@@ -691,6 +877,345 @@ pub(crate) fn trim_idle_card_spare() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "production backend contention benchmark"]
+    fn production_backend_contention_benchmark() {
+        use std::sync::Barrier;
+        use std::time::Instant;
+
+        const ROUNDS: usize = 200_000;
+        const SAMPLES: usize = 5;
+
+        let kinds = [
+            Kind::Card,
+            Kind::Upload,
+            Kind::ReadBack,
+            Kind::Shared,
+            Kind::CardTilesFixed,
+            Kind::Zeroed,
+            Kind::Card,
+            Kind::Upload,
+        ];
+
+        let independent = crate::perf_flags::heap_kind_locks();
+
+        println!(
+            "BACKEND={}",
+            if independent { "INDEPENDENT" } else { "CONSERVATIVE" }
+        );
+
+        for threads in [4usize, 8] {
+            let mut samples = Vec::with_capacity(SAMPLES);
+
+            for sample in 0..=SAMPLES {
+                let ready = Barrier::new(threads + 1);
+                let start = Barrier::new(threads + 1);
+                let finished = Barrier::new(threads + 1);
+
+                let elapsed = std::thread::scope(|scope| {
+                    for &kind in &kinds[..threads] {
+                        let ready = &ready;
+                        let start = &start;
+                        let finished = &finished;
+
+                        scope.spawn(move || {
+                            ready.wait();
+                            start.wait();
+
+                            for _ in 0..ROUNDS {
+                                let pool = lock_pool(kind);
+                                std::hint::black_box(pool.heaps.len());
+                            }
+
+                            finished.wait();
+                        });
+                    }
+
+                    ready.wait();
+
+                    let began = Instant::now();
+
+                    start.wait();
+                    finished.wait();
+
+                    began.elapsed()
+                });
+
+                if sample == 0 {
+                    continue;
+                }
+
+                let ns = elapsed.as_nanos() as f64;
+                let operations = (threads * ROUNDS) as f64;
+
+                samples.push(ns);
+
+                println!(
+                    "THREADS={} SAMPLE={} TIME_MS={:.3} OPS_SEC={:.0}",
+                    threads,
+                    sample,
+                    ns / 1_000_000.0,
+                    operations * 1_000_000_000.0 / ns
+                );
+            }
+
+            samples.sort_by(|a, b| a.total_cmp(b));
+
+            let median = samples[SAMPLES / 2];
+            let operations = (threads * ROUNDS) as f64;
+
+            println!(
+                "RESULT THREADS={} MEDIAN_MS={:.3} MIN_MS={:.3} MAX_MS={:.3} OPS_SEC={:.0} AMORTIZED_NS_OP={:.2}",
+                threads,
+                median / 1_000_000.0,
+                samples[0] / 1_000_000.0,
+                samples[SAMPLES - 1] / 1_000_000.0,
+                operations * 1_000_000_000.0 / median,
+                median / operations
+            );
+        }
+    }
+
+
+    #[test]
+    fn production_backend_lock_scope() {
+        let independent = crate::perf_flags::heap_kind_locks();
+        let card = lock_pool(Kind::Card);
+
+        if independent {
+            assert!(matches!(&card, PoolGuard::Independent(_)));
+            assert!(KIND_POOLS[Kind::Card as usize].try_lock().is_err());
+            assert!(KIND_POOLS[Kind::Upload as usize].try_lock().is_ok());
+            assert!(POOLS.try_lock().is_ok());
+        } else {
+            assert!(matches!(&card, PoolGuard::Global { .. }));
+            assert!(POOLS.try_lock().is_err());
+        }
+
+        drop(card);
+
+        assert!(POOLS.try_lock().is_ok());
+        assert!(KIND_POOLS[Kind::Card as usize].try_lock().is_ok());
+    }
+
+    #[test]
+    fn production_backend_visits_all_kinds() {
+        let kinds = [
+            Kind::Card,
+            Kind::Upload,
+            Kind::ReadBack,
+            Kind::Shared,
+            Kind::CardTilesFixed,
+            Kind::Zeroed,
+        ];
+
+        let mut visited = Vec::new();
+
+        visit_pools(&kinds, |kind, _pool| {
+            visited.push(kind as usize);
+        });
+
+        assert_eq!(visited, vec![0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn production_backend_concurrent_access() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let completed = AtomicUsize::new(0);
+
+        std::thread::scope(|scope| {
+            for kind in [
+                Kind::Card,
+                Kind::Card,
+                Kind::Upload,
+                Kind::Upload,
+                Kind::ReadBack,
+                Kind::Shared,
+                Kind::CardTilesFixed,
+                Kind::Zeroed,
+            ] {
+                let completed = &completed;
+
+                scope.spawn(move || {
+                    for _ in 0..20_000 {
+                        let pool = lock_pool(kind);
+                        std::hint::black_box(pool.heaps.len());
+                        completed.fetch_add(1, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+
+        assert_eq!(completed.load(Ordering::Relaxed), 160_000);
+    }
+
+
+    #[test]
+    fn heap_kind_locks_initialize_all_pools() {
+        let locks = HeapKindLocks::new(|i| i);
+
+        for kind in [
+            Kind::Card,
+            Kind::Upload,
+            Kind::ReadBack,
+            Kind::Shared,
+            Kind::CardTilesFixed,
+            Kind::Zeroed,
+        ] {
+            assert_eq!(*locks.lock(kind, true), kind as usize);
+        }
+    }
+
+    #[test]
+    fn heap_kind_locks_conservative_holds_global_lock() {
+        let locks = HeapKindLocks::new(|_| 0u64);
+        let guard = locks.lock(Kind::Card, false);
+
+        assert!(locks.global.try_lock().is_err());
+        assert!(locks.pools[Kind::Card as usize].try_lock().is_err());
+
+        drop(guard);
+
+        assert!(locks.global.try_lock().is_ok());
+        assert!(locks.pools[Kind::Card as usize].try_lock().is_ok());
+    }
+
+    #[test]
+    fn heap_kind_locks_independent_allows_other_pools() {
+        let locks = HeapKindLocks::new(|_| 0u64);
+        let card = locks.lock(Kind::Card, true);
+
+        assert!(locks.global.try_lock().is_ok());
+        assert!(locks.pools[Kind::Card as usize].try_lock().is_err());
+
+        let mut upload = locks.lock(Kind::Upload, true);
+        *upload = 42;
+
+        assert_eq!(*card, 0);
+        assert_eq!(*upload, 42);
+    }
+
+    #[test]
+    fn heap_kind_locks_preserve_parallel_updates() {
+        let locks = HeapKindLocks::new(|_| 0u64);
+
+        std::thread::scope(|scope| {
+            for kind in [
+                Kind::Card,
+                Kind::Card,
+                Kind::Upload,
+                Kind::ReadBack,
+            ] {
+                let locks = &locks;
+
+                scope.spawn(move || {
+                    for _ in 0..10_000 {
+                        *locks.lock(kind, true) += 1;
+                    }
+                });
+            }
+        });
+
+        assert_eq!(*locks.lock(Kind::Card, true), 20_000);
+        assert_eq!(*locks.lock(Kind::Upload, true), 10_000);
+        assert_eq!(*locks.lock(Kind::ReadBack, true), 10_000);
+    }
+
+    #[test]
+    fn heap_kind_locks_preserve_conservative_updates() {
+        let locks = HeapKindLocks::new(|_| 0u64);
+
+        std::thread::scope(|scope| {
+            for kind in [
+                Kind::Card,
+                Kind::Card,
+                Kind::Upload,
+                Kind::ReadBack,
+            ] {
+                let locks = &locks;
+
+                scope.spawn(move || {
+                    for _ in 0..10_000 {
+                        *locks.lock(kind, false) += 1;
+                    }
+                });
+            }
+        });
+
+        assert_eq!(*locks.lock(Kind::Card, false), 20_000);
+        assert_eq!(*locks.lock(Kind::Upload, false), 10_000);
+        assert_eq!(*locks.lock(Kind::ReadBack, false), 10_000);
+    }
+
+
+    #[test]
+    fn fast_filter_rejects_full_heap() {
+        let free = BTreeMap::new();
+        assert_eq!(first_free_piece(&free, 0, 64), None);
+    }
+
+    #[test]
+    fn fast_filter_rejects_insufficient_capacity() {
+        let free = BTreeMap::from([(0, 32), (128, 16)]);
+        assert_eq!(first_free_piece(&free, 48, 64), None);
+    }
+
+    #[test]
+    fn fast_filter_accepts_exact_capacity() {
+        let free = BTreeMap::from([(128, 64)]);
+        assert_eq!(
+            first_free_piece(&free, 64, 64),
+            Some((128, 64))
+        );
+    }
+
+    #[test]
+    fn fast_filter_preserves_fragmentation_check() {
+        let free = BTreeMap::from([(0, 32), (128, 32)]);
+        assert_eq!(first_free_piece(&free, 64, 64), None);
+    }
+
+    #[test]
+    fn fast_filter_preserves_first_fit_order() {
+        let free = BTreeMap::from([
+            (0, 16),
+            (64, 128),
+            (256, 64),
+        ]);
+
+        assert_eq!(
+            first_free_piece(&free, 208, 64),
+            Some((64, 128))
+        );
+    }
+
+    #[test]
+    fn fast_filter_matches_original_range_selection() {
+        let layouts = [
+            BTreeMap::new(),
+            BTreeMap::from([(0, 64)]),
+            BTreeMap::from([(0, 16), (64, 32)]),
+            BTreeMap::from([(0, 32), (128, 128), (512, 64)]),
+        ];
+
+        for free in layouts {
+            let total: u64 = free.values().copied().sum();
+
+            for len in 0..=256 {
+                let original = free.iter()
+                    .find(|&(_, &n)| n >= len)
+                    .map(|(&at, &n)| (at, n));
+
+                assert_eq!(
+                    first_free_piece(&free, total, len),
+                    original
+                );
+            }
+        }
+    }
+
 
     #[test]
     fn deferred_card_releases_stop_at_256_mib_and_under_pressure() {
@@ -848,8 +1373,8 @@ mod tests {
             )
         };
         let snapshot = || {
-            let pools = pools();
-            let mut heaps = pools[Kind::Card as usize].heaps.iter().flatten();
+            let pool = lock_pool(Kind::Card);
+            let mut heaps = pool.heaps.iter().flatten();
             let h = heaps.next().expect("one card heap");
             assert!(heaps.next().is_none());
             (h.heap.clone(), h.size, h.free_bytes, h.free.clone())
@@ -1117,8 +1642,8 @@ pub(crate) fn zeroed_buffer(host: &crate::host::Host, pool: crate::hostmem::Pool
     let device = &host.device;
     let (heap, number, at) = take(device, Kind::Zeroed, len)?;
     let data = {
-        let pools = pools();
-        pools[Kind::Zeroed as usize].heaps.get(number).and_then(Option::as_ref).and_then(|h| h.span.as_ref()).map(|&(_, d)| d)
+        let pool = lock_pool(Kind::Zeroed);
+        pool.heaps.get(number).and_then(Option::as_ref).and_then(|h| h.span.as_ref()).map(|&(_, d)| d)
     };
     let Some(data) = data else {
         give(Kind::Zeroed, number, at, len);
@@ -1166,16 +1691,15 @@ fn trim_spare_secs() {
     let now = crate::host::now_ms();
     let mut released: Vec<(Kind, Heap)> = Vec::new();
     {
-        let mut pools = pools();
-        for kind in [Kind::Card, Kind::CardTilesFixed, Kind::Zeroed] {
-            for slot in &mut pools[kind as usize].heaps {
+        visit_pools(&[Kind::Card, Kind::CardTilesFixed, Kind::Zeroed], |kind, pool| {
+            for slot in &mut pool.heaps {
                 if slot.as_ref().is_some_and(|h| h.empty() && spare_idle_for(h.empty_since, now, secs * 1000))
                     && let Some(h) = slot.take()
                 {
                     released.push((kind, h));
                 }
             }
-        }
+        });
     }
     for (kind, h) in released {
         retire_returned(kind, Some(h));
@@ -1252,7 +1776,20 @@ fn fixed_kind(kind: Kind, pool: crate::hostmem::Pool, len: u64) -> Kind {
 /// For the line of `crate::made`: buffers placed and given back since the
 /// start, pieces lost, heaps held, heaps released since the start.
 pub(crate) fn counts() -> [u64; 5] {
-    let heaps = pools().iter().map(|p| p.heaps.iter().flatten().count() as u64).sum();
+    let mut heaps = 0u64;
+    visit_pools(
+        &[
+            Kind::Card,
+            Kind::Upload,
+            Kind::ReadBack,
+            Kind::Shared,
+            Kind::CardTilesFixed,
+            Kind::Zeroed,
+        ],
+        |_, pool| {
+            heaps += pool.heaps.iter().flatten().count() as u64;
+        },
+    );
     [
         COUNT[0].load(Ordering::Relaxed),
         COUNT[1].load(Ordering::Relaxed),
@@ -1260,4 +1797,62 @@ pub(crate) fn counts() -> [u64; 5] {
         heaps,
         COUNT[3].load(Ordering::Relaxed),
     ]
+}
+
+
+#[cfg(test)]
+mod gk270_nv_prefill_tests {
+    use super::*;
+    use crate::vendor::{AMD, NVIDIA};
+
+    #[test]
+    fn disabled_by_default() {
+        assert!(!gk270_nv_prefill_rule(Some(NVIDIA), None));
+    }
+
+    #[test]
+    fn accepts_explicit_opt_in() {
+        for value in ["1", "on", "true", "yes", " ON "] {
+            assert!(gk270_nv_prefill_rule(
+                Some(NVIDIA), Some(value)
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_and_disabled_values() {
+        for value in ["0", "off", "false", "", "invalid"] {
+            assert!(!gk270_nv_prefill_rule(
+                Some(NVIDIA), Some(value)
+            ));
+        }
+    }
+
+    #[test]
+    fn amd_policy_is_unchanged() {
+        assert!(!gk270_nv_prefill_rule(
+            Some(AMD), Some("1")
+        ));
+    }
+
+    #[test]
+    fn other_vendors_are_unchanged() {
+        for vendor in [Some(0x8086), Some(0), None] {
+            assert!(!gk270_nv_prefill_rule(
+                vendor, Some("1")
+            ));
+        }
+    }
+
+    #[test]
+    fn default_size_threshold_is_preserved() {
+        let any_size = gk270_nv_prefill_rule(Some(NVIDIA), None);
+
+        for len in [0, 1, MOST / 2 - 1, MOST / 2, MOST] {
+            assert_eq!(
+                any_size || len >= MOST / 2,
+                len >= MOST / 2
+            );
+        }
+    }
 }

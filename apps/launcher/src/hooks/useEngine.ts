@@ -15,6 +15,7 @@ interface LauncherConfig {
     diagnostics: boolean;
     asyncCompute?: boolean | null;
     submitAhead?: boolean | null;
+    optimizationProfile: "A" | "B";
 }
 
 interface InstallationStatus {

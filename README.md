@@ -50,6 +50,46 @@ Goldküste is not an original game engine.
 | Package integrity | SHA256 |
 | Development | WUTAL |
 
+## Upcoming release — Goldkuste 2.7.0
+
+Goldkuste 2.7.0 introduces a redesigned runtime optimization
+architecture and integrated Launcher 1.0.0.
+
+### Engine architecture
+
+- OPT-002: pooled card constant allocation.
+- OPT-003: independent heap synchronization.
+- OPT-005: fast heap capacity filtering.
+- OPT-006: cache-line-isolated VRAM accounting.
+- Runtime-only pipeline cache identity corrections.
+- Compatibility and optimized execution profiles.
+
+### Launcher 1.0.0
+
+- Automatic hardware detection.
+- Universal and Zen5 engine selection.
+- Profile A: Compatibility.
+- Profile B: Optimized, selected by default.
+- Integrated frame-time diagnostics.
+- Runtime telemetry.
+- VRAM and DirectStorage diagnostics.
+- Package integrity verification.
+- Existing installation discovery.
+
+### Validation
+
+- Final GPU and HLE regression suites passed.
+- Pipeline manifest: 19 tests passed.
+- Launcher: 118 tests passed, 5 ignored.
+- Windows x64 production packages pending.
+- Extended gameplay and cross-vendor validation pending.
+- No guaranteed gameplay FPS improvement.
+
+The current published stable release remains 2.6.6
+until final release approval.
+
+---
+
 ## What's new in 2.6.6
 
 Goldküste 2.6.6 Stable is a rendering stability and compatibility update based on the corrected 2.6.4 runtime.

@@ -60,12 +60,16 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    "BOGDY_NV_WINDOW_WAIT",
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
     "BOGDY_DATA_DIR",
     "BOGDY_UPLOAD_ARENA_SHARED",
     "BOGDY_UPLOAD_ARENA_AHEAD",
     "BOGDY_HEAP_GROW_ONE",
+    "BOGDY_HEAP_KIND_LOCKS",
+    "BOGDY_CARD_CONST_POOL",
+    "BOGDY_VRAM_ACCOUNTING_ALIGNED",
     "BOGDY_UPLOAD_HEAP_RETAIN",
     "BOGDY_HOST_RAM_FLOOR_MB",
     "BOGDY_ASYNC_RESIDENT",
@@ -925,9 +929,65 @@ mod tests {
     }
 
     #[test]
+    fn opt006_accounting_switch_preserves_pipeline_identity() {
+        let key = "BOGDY_VRAM_ACCOUNTING_ALIGNED";
+
+        assert!(!affects_blobs(OsStr::new(key)));
+
+        let base = parts();
+        let identity = base.identity();
+        let bytes = encode(&identity, vec![(name(1), name(2))]);
+
+        for value in ["", "0", "1", "on", "true", "yes", "off", "invalid"] {
+            let env = blob_env(
+                [(OsString::from(key), OsString::from(value))].into_iter()
+            );
+
+            assert!(env.is_empty(), "OPT-006 leaked into blob identity: {value:?}");
+
+            let mut changed = base.clone();
+            changed.env.extend(env);
+
+            assert_eq!(
+                changed.identity(),
+                identity,
+                "OPT-006 changed pipeline identity: {value:?}"
+            );
+
+            assert!(
+                decode(&bytes, &changed.identity()).is_some(),
+                "OPT-006 invalidated prepared manifest: {value:?}"
+            );
+        }
+
+        // Positive control: an actual description input must
+        // still affect the pipeline identity.
+        let mut changed = base.clone();
+
+        let env = blob_env(
+            [(
+                OsString::from("BOGDY_SHADER_REPLACE"),
+                OsString::from("opt006-positive-control")
+            )].into_iter()
+        );
+
+        assert!(!env.is_empty());
+
+        changed.env.extend(env);
+
+        assert_ne!(changed.identity(), identity);
+        assert!(decode(&bytes, &changed.identity()).is_none());
+
+        println!("[PASS] OPT-006 runtime-only classification");
+        println!("[PASS] Cache identity preserved: 8/8 values");
+        println!("[PASS] Prepared manifest reuse: 8/8 values");
+        println!("[PASS] Description-input positive control");
+    }
+
+    #[test]
     fn the_environment_leaves_out_runtime_knobs() {
         let vars = [
-            "BOGDY_UPLOAD_ARENA_SHARED", "BOGDY_UPLOAD_ARENA_AHEAD", "BOGDY_HEAP_GROW_ONE", "BOGDY_UPLOAD_HEAP_RETAIN",
+            "BOGDY_UPLOAD_ARENA_SHARED", "BOGDY_UPLOAD_ARENA_AHEAD", "BOGDY_HEAP_GROW_ONE", "BOGDY_HEAP_KIND_LOCKS", "BOGDY_CARD_CONST_POOL", "BOGDY_VRAM_ACCOUNTING_ALIGNED", "BOGDY_UPLOAD_HEAP_RETAIN",
             "BOGDY_ASYNC_RESIDENT", "BOGDY_MIPS_READ_POOL", "BOGDY_TEXTURE_ALLOC_INFO_CACHE", "BOGDY_TEXHEAP_FAST_SEARCH",
             "BOGDY_CARD_HEAP_MB", "BOGDY_TEX_BLOCK_MB", "BOGDY_COMPACT_TIMING", "BOGDY_COMPACT_TEXTURES",
             "BOGDY_PRELOAD", "BOGDY_PRELOAD_FLUSH_S", "BOGDY_KEEP_GRAPHICS_PIPELINES", "BOGDY_KEEP_DRAWN_PIPELINES",

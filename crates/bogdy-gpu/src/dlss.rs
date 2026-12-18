@@ -45,6 +45,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 use windows::core::Interface;
@@ -1551,9 +1552,67 @@ fn release_idle(slot: &Mutex<FeatureSlot>) -> bool {
 /// to free SR when RR runs). Prevents synchronous NGX feature re-creation
 /// freezes on cutscenes and black fades that briefly drop back from RR to SR
 /// (credit: Xmarc / @recompdev).
-fn keep_sr_with_rr() -> bool {
-    static KEEP: OnceLock<bool> = OnceLock::new();
-    *KEEP.get_or_init(|| crate::enabled_by_default("BOGDY_DLSS_KEEP_SR"))
+fn keep_sr_with_rr() -> KeepSr {
+    static KEEP: OnceLock<KeepSr> = OnceLock::new();
+    *KEEP.get_or_init(|| {
+        if bogdy_core::switches::var("BOGDY_DLSS_KEEP_SR").is_some_and(|v| v.trim().eq_ignore_ascii_case("auto")) {
+            KeepSr::WhileRoom
+        } else if crate::enabled_by_default("BOGDY_DLSS_KEEP_SR") {
+            KeepSr::Always
+        } else {
+            KeepSr::Never
+        }
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeepSr {
+    Always,
+    WhileRoom,
+    Never,
+}
+
+/// When SR goes with [`KeepSr::WhileRoom`]: RR evaluated several times in a
+/// row for a few seconds, and no room on the card. Needed again soon after, it
+/// stays for the session. After skuza-oss/vodka v0.7.7,
+/// `larp-gpu/src/dlss.rs`, GPL-3.0.
+struct SrIdle {
+    last_rr: u64,
+    in_a_row: u32,
+    since: Option<Instant>,
+    released: Option<Instant>,
+    stays: bool,
+}
+
+static SR_IDLE: Mutex<SrIdle> = Mutex::new(SrIdle { last_rr: 0, in_a_row: 0, since: None, released: None, stays: false });
+
+impl SrIdle {
+    /// After RR's evaluation number `dispatch`: whether SR is freed now.
+    fn after_rr(&mut self, dispatch: u64, now: Instant, room: impl FnOnce() -> bool) -> bool {
+        if self.last_rr.checked_add(1) != Some(dispatch) {
+            (self.in_a_row, self.since) = (0, None);
+        }
+        self.last_rr = dispatch;
+        self.in_a_row += 1;
+        let since = *self.since.get_or_insert(now);
+        if self.stays || self.in_a_row < 4 || now.duration_since(since) < Duration::from_secs(3) {
+            return false;
+        }
+        // The room is asked for at most once in each such time.
+        (self.in_a_row, self.since) = (0, None);
+        !room()
+    }
+
+    fn made_again(&mut self, now: Instant) {
+        if self.released.take().is_some_and(|at| now.duration_since(at) < Duration::from_secs(15)) {
+            self.stays = true;
+            tracing::info!("DLSS: Super Resolution needed again soon after it was freed: kept for this session");
+        }
+    }
+}
+
+fn keep_sr_room(budget: u64, used: u64) -> bool {
+    budget >= 10 << 30 && budget.saturating_sub(used) >= 1 << 30
 }
 
 // upstream 94e3ef8: RR can first succeed well after dispatch one. Prepare
@@ -1996,8 +2055,21 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                 list.hold(Box::new(feature));
                 evaluated_reset = result.map_err(crate::rr::eval_failed).ok();
                 if evaluated_reset.is_some() {
-                    if !keep_sr_with_rr() {
+                    let keep = keep_sr_with_rr();
+                    if keep == KeepSr::Never {
                         release_idle(&ctx.feature);
+                    } else if keep == KeepSr::WhileRoom && {
+                        let mut idle = SR_IDLE.lock().unwrap_or_else(|e| e.into_inner());
+                        let now = Instant::now();
+                        let free = idle.after_rr(dispatch, now, || {
+                            crate::cardmem::fresh_figures().is_none_or(|m| keep_sr_room(m.budget, m.used))
+                        }) && release_idle(&ctx.feature);
+                        if free {
+                            idle.released = Some(now);
+                        }
+                        free
+                    } {
+                        tracing::info!("DLSS: Super Resolution freed while Ray Reconstruction runs");
                     } else if made && crate::enabled_by_default("BOGDY_RR_PREWARM_SR") {
                         let mut slot = ctx.feature.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(sr) = standby_request(request, slot.feature.is_some(), slot.refused)
@@ -2032,6 +2104,9 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                 crate::rr::release_guides();
             }
             let (feature, made) = ensure_feature(ngx, ctx, &ctx.feature, raw, render, request);
+            if made && feature.is_some() && keep_sr_with_rr() == KeepSr::WhileRoom {
+                SR_IDLE.lock().unwrap_or_else(|e| e.into_inner()).made_again(Instant::now());
+            }
             let Some(feature) = feature else {
                 if made {
                     state.after_foreign(list);
@@ -2477,5 +2552,112 @@ mod tests {
                 assert_eq!(perf_quality(width as f32 / output as f32), expected, "{output} at {scale}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod gk270_dlss_keep_sr_tests {
+    use super::*;
+
+    fn idle() -> SrIdle {
+        SrIdle {
+            last_rr: 0,
+            in_a_row: 0,
+            since: None,
+            released: None,
+            stays: false,
+        }
+    }
+
+    #[test]
+    fn small_budget_does_not_keep_sr() {
+        assert!(!keep_sr_room(8 << 30, 1 << 30));
+    }
+
+    #[test]
+    fn sufficient_budget_keeps_sr() {
+        assert!(keep_sr_room(11 << 30, 10 << 30));
+    }
+
+    #[test]
+    fn exhausted_budget_does_not_keep_sr() {
+        assert!(!keep_sr_room(12 << 30, 12 << 30));
+        assert!(!keep_sr_room(12 << 30, 13 << 30));
+    }
+
+    #[test]
+    fn short_rr_period_does_not_release_sr() {
+        let start = Instant::now();
+        let mut state = idle();
+
+        for n in 1..=20 {
+            assert!(!state.after_rr(
+                n,
+                start + Duration::from_millis(n * 100),
+                || false,
+            ));
+        }
+    }
+
+    #[test]
+    fn sustained_rr_releases_sr_under_pressure() {
+        let start = Instant::now();
+        let mut state = idle();
+
+        let released: Vec<u64> = (1..=40)
+            .filter(|&n| state.after_rr(
+                n,
+                start + Duration::from_millis(n * 100),
+                || false,
+            ))
+            .collect();
+
+        assert_eq!(released, [31]);
+    }
+
+    #[test]
+    fn sufficient_room_prevents_release() {
+        let start = Instant::now();
+        let mut state = idle();
+
+        for n in 1..=100 {
+            assert!(!state.after_rr(
+                n,
+                start + Duration::from_millis(n * 100),
+                || true,
+            ));
+        }
+    }
+
+    #[test]
+    fn quick_recreation_keeps_sr_for_session() {
+        let start = Instant::now();
+        let mut state = idle();
+
+        state.released = Some(start);
+        state.made_again(start + Duration::from_secs(5));
+
+        assert!(state.stays);
+
+        for n in 1..=100 {
+            assert!(!state.after_rr(
+                n,
+                start + Duration::from_secs(6)
+                    + Duration::from_millis(n * 100),
+                || false,
+            ));
+        }
+    }
+
+    #[test]
+    fn late_recreation_preserves_adaptive_policy() {
+        let start = Instant::now();
+        let mut state = idle();
+
+        state.released = Some(start);
+        state.made_again(start + Duration::from_secs(60));
+
+        assert!(!state.stays);
+        assert!(state.released.is_none());
     }
 }

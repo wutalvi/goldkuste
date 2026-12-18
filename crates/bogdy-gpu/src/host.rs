@@ -216,6 +216,7 @@ thread_local! {
 
 pub(crate) struct Host {
     pub(crate) device: ID3D12Device,
+    card_constant_spare: std::sync::Arc<Mutex<CardConstantPool<ID3D12Resource>>>,
     /// The host queues, by `crate::queues::GRAPHICS` and `COMPUTE`.
     queues: [ID3D12CommandQueue; 2],
     /// Each queue's fence, signalled behind what goes to it.
@@ -2684,6 +2685,9 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
         crate::pipeline::samplers::prime(&device);
         Ok(Host {
             device,
+            card_constant_spare: std::sync::Arc::new(
+                Mutex::new(CardConstantPool::new())
+            ),
             queues: [queue, compute],
             fences: [fence, compute_fence],
             submitted: Mutex::new([0; 2]),
@@ -2776,6 +2780,1610 @@ fn used_lately_slot(copy: usize) -> usize {
 
 /// Dirty-field bitmask on [`HostList`] so [`HostList::clear`], submission
 /// helpers, and read-only scans skip locking untouched mutex-protected fields.
+// Goldkuste 2.7.0 Alpha 2 — OPT-002.
+// Shared card constant retention policy.
+// Research reference: VIctory Suspect; see NOTICE.md.
+
+const CARD_CONST_FIRST: u64 = 256 << 10;
+
+const CARD_CONST_FULL: u64 = 1 << 20;
+
+const CARD_CONST_SPARE_MOST: u64 = 32 << 20;
+
+struct CardConstantPool<T> {
+    small: Vec<T>,
+    large: Vec<T>,
+    retained: u64,
+}
+
+impl<T> CardConstantPool<T> {
+    const fn new() -> Self {
+        Self {
+            small: Vec::new(),
+            large: Vec::new(),
+            retained: 0,
+        }
+    }
+
+    fn take(&mut self, size: u64) -> Option<T> {
+        let resource = match size {
+            CARD_CONST_FIRST => self.small.pop()?,
+            CARD_CONST_FULL => self.large.pop()?,
+            _ => return None,
+        };
+
+        self.retained -= size;
+        Some(resource)
+    }
+
+    fn give(&mut self, resource: T, size: u64) -> Result<(), T> {
+        if size != CARD_CONST_FIRST && size != CARD_CONST_FULL {
+            return Err(resource);
+        }
+
+        if size > CARD_CONST_SPARE_MOST.saturating_sub(self.retained) {
+            return Err(resource);
+        }
+
+        match size {
+            CARD_CONST_FIRST => self.small.push(resource),
+            CARD_CONST_FULL => self.large.push(resource),
+            _ => unreachable!(),
+        }
+
+        self.retained += size;
+        Ok(())
+    }
+}
+
+
+
+/// Reuse an idle resource, or allocate outside the pool lock.
+fn take_card_constant(
+    host: &Host,
+    size: u64,
+) -> Option<ID3D12Resource> {
+    if !matches!(size, CARD_CONST_FIRST | CARD_CONST_FULL) {
+        return None;
+    }
+
+    let cached = {
+        let mut pool = host.card_constant_spare
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        pool.take(size)
+    };
+
+    if let Some(resource) = cached {
+        return Some(resource);
+    }
+
+    let resource = host.uav_buffer(Pool::Bind, size)?;
+
+    name(&resource, || "pooled list constants on the card".into());
+
+    Some(resource)
+}
+
+/// Return resources only after their GPU use has completed.
+/// Resources rejected by the retention policy are dropped
+/// outside the shared pool lock.
+fn return_card_constants(
+    owner: &Mutex<CardConstantPool<ID3D12Resource>>,
+    resources: Vec<(ID3D12Resource, u64)>,
+) {
+    if resources.is_empty() {
+        return;
+    }
+
+    let mut rejected = Vec::new();
+
+    {
+        let mut pool = owner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        for (resource, size) in resources {
+            if let Err(resource) = pool.give(resource, size) {
+                rejected.push(resource);
+            }
+        }
+    }
+
+    drop(rejected);
+}
+
+/// Active constant slabs owned by a single command list.
+/// Resources remain owned until the recording is safely cleared.
+#[derive(Default)]
+struct ActiveCardConstants {
+    owner: Option<std::sync::Arc<Mutex<CardConstantPool<ID3D12Resource>>>>,
+    slabs: Vec<(ID3D12Resource, u64)>,
+    used: u64,
+    readable: bool,
+}
+
+impl ActiveCardConstants {
+    fn allocate(
+        &mut self,
+        host: &Host,
+        room: u64,
+    ) -> Option<(ID3D12Resource, u64, bool)> {
+        if room == 0 || room > CARD_CONST_FULL || room % 256 != 0 {
+            return None;
+        }
+
+        if let Some(owner) = self.owner.as_ref() {
+            if !std::sync::Arc::ptr_eq(owner, &host.card_constant_spare) {
+                return None;
+            }
+        }
+
+        if let Some((resource, capacity)) = self.slabs.last() {
+            if let Some(end) = self.used.checked_add(room) {
+                if end <= *capacity {
+                    let offset = self.used;
+                    self.used = end;
+
+                    return Some((
+                        resource.clone(),
+                        offset,
+                        self.readable,
+                    ));
+                }
+            }
+        }
+
+        let capacity = if self.slabs.is_empty()
+            && room <= CARD_CONST_FIRST
+        {
+            CARD_CONST_FIRST
+        } else {
+            CARD_CONST_FULL
+        };
+
+        let resource = take_card_constant(host, capacity)?;
+
+        if self.owner.is_none() {
+            self.owner = Some(host.card_constant_spare.clone());
+        }
+
+        self.slabs.push((resource.clone(), capacity));
+        self.used = room;
+        self.readable = false;
+
+        Some((resource, 0, false))
+    }
+
+    /// Detach completed resources before acquiring the shared pool lock.
+    fn detach_completed(&mut self) -> (
+        Option<std::sync::Arc<Mutex<CardConstantPool<ID3D12Resource>>>>,
+        Vec<(ID3D12Resource, u64)>,
+    ) {
+        self.used = 0;
+        self.readable = false;
+
+        (self.owner.take(), std::mem::take(&mut self.slabs))
+    }
+}
+
+#[cfg(test)]
+mod card_constant_pool_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 device"]
+    fn card_constant_allocation_benchmark() {
+        use std::time::Instant;
+
+        const LISTS: usize = 128;
+        const COPIES: usize = 16;
+        const SIZE: usize = 4096;
+        const SAMPLES: usize = 5;
+
+        let pooled = crate::perf_flags::card_const_pool();
+        let device = host().expect("D3D12 host");
+
+        crate::shadow::first_upload_tests::with_object(|bytes| {
+            let address = bytes.as_ptr() as u64;
+
+            let shadow = crate::shadow::find(
+                address,
+                (COPIES * SIZE) as u64,
+            ).expect("registered shadow");
+
+            let mut samples = Vec::new();
+
+            for sample in 0..=SAMPLES {
+                let mut lists = Vec::with_capacity(LISTS);
+
+                for _ in 0..LISTS {
+                    lists.push(
+                        device.new_list().expect("benchmark list")
+                    );
+                }
+
+                let started = Instant::now();
+
+                for list in &lists {
+                    list.hold_copy(&shadow);
+
+                    for i in 0..COPIES {
+                        let offset = (i * SIZE) as u64;
+
+                        let (resource, at) = list
+                            .card_constants_at(
+                                &shadow,
+                                address + offset,
+                                SIZE as u64,
+                            )
+                            .expect("benchmark constant copy");
+
+                        assert_eq!(at, offset);
+
+                        std::hint::black_box(resource);
+                    }
+                }
+
+                let elapsed = started.elapsed();
+
+                let mut capacity = 0u64;
+
+                for list in &lists {
+                    if pooled {
+                        let active = list.active_card_constants
+                            .lock()
+                            .unwrap();
+
+                        assert_eq!(active.slabs.len(), 1);
+
+                        capacity += active.slabs.iter()
+                            .map(|(_, size)| *size)
+                            .sum::<u64>();
+                    } else {
+                        assert!(
+                            list.card_constants
+                                .lock()
+                                .unwrap()
+                                .is_some()
+                        );
+
+                        capacity += 1 << 20;
+                    }
+                }
+
+                let expected_capacity = if pooled {
+                    LISTS as u64 * CARD_CONST_FIRST
+                } else {
+                    LISTS as u64 * (1 << 20)
+                };
+
+                assert_eq!(capacity, expected_capacity);
+
+                for list in &lists {
+                    list.close();
+                    list.release();
+                }
+
+                let retained = device.card_constant_spare
+                    .lock()
+                    .unwrap()
+                    .retained;
+
+                assert!(retained <= CARD_CONST_SPARE_MOST);
+
+                let ms = elapsed.as_secs_f64() * 1000.0;
+
+                eprintln!(
+                    "MODE={} SAMPLE={} TIME_MS={:.3} \
+                     CAPACITY_MIB={:.2} RETAINED_MIB={:.2}",
+                    if pooled { "POOLED" } else { "ORIGINAL" },
+                    sample,
+                    ms,
+                    capacity as f64 / 1048576.0,
+                    retained as f64 / 1048576.0,
+                );
+
+                if sample != 0 {
+                    samples.push(ms);
+                }
+            }
+
+            samples.sort_by(|a, b| a.total_cmp(b));
+
+            let median = samples[SAMPLES / 2];
+            let operations = (LISTS * COPIES) as f64;
+
+            eprintln!("=== BENCHMARK SUMMARY ===");
+            eprintln!("POOLED={pooled}");
+            eprintln!("LISTS={LISTS}");
+            eprintln!("COPIES_PER_LIST={COPIES}");
+            eprintln!("OPERATIONS_PER_SAMPLE={operations}");
+            eprintln!("MEDIAN_MS={median:.3}");
+            eprintln!("MIN_MS={:.3}", samples[0]);
+            eprintln!("MAX_MS={:.3}", samples[SAMPLES - 1]);
+
+            eprintln!(
+                "AMORTIZED_NS_PER_COPY={:.2}",
+                median * 1_000_000.0 / operations
+            );
+
+            eprintln!(
+                "COPIES_PER_SECOND={:.0}",
+                operations * 1000.0 / median
+            );
+
+            eprintln!("[PASS] Allocation benchmark");
+        });
+    }
+
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 device"]
+    fn card_constant_pool_device_ownership() {
+        assert!(crate::perf_flags::card_const_pool());
+
+        let device = host().expect("D3D12 host");
+
+        let foreign = std::sync::Arc::new(
+            Mutex::new(
+                CardConstantPool::<ID3D12Resource>::new()
+            )
+        );
+
+        assert!(!std::sync::Arc::ptr_eq(
+            &foreign,
+            &device.card_constant_spare
+        ));
+
+        let mut active = ActiveCardConstants::default();
+
+        let (first, at, readable) = active
+            .allocate(device, 4096)
+            .expect("initial allocation");
+
+        assert_eq!(at, 0);
+        assert!(!readable);
+
+        assert!(std::sync::Arc::ptr_eq(
+            active.owner.as_ref().unwrap(),
+            &device.card_constant_spare
+        ));
+
+        active.readable = true;
+
+        // Simulate a different pool owner without creating
+        // another physical D3D12 device.
+        active.owner = Some(foreign.clone());
+
+        let used_before = active.used;
+        let slabs_before = active.slabs.len();
+
+        assert!(
+            active.allocate(device, 4096).is_none(),
+            "foreign ownership was accepted"
+        );
+
+        assert_eq!(active.used, used_before);
+        assert_eq!(active.slabs.len(), slabs_before);
+        assert!(active.readable);
+        assert_eq!(active.slabs[0].0, first);
+
+        assert!(std::sync::Arc::ptr_eq(
+            active.owner.as_ref().unwrap(),
+            &foreign
+        ));
+
+        // Restore the actual owner before returning resources.
+        active.owner = Some(device.card_constant_spare.clone());
+
+        let (same, at, readable) = active
+            .allocate(device, 4096)
+            .expect("valid owner allocation");
+
+        assert_eq!(same, first);
+        assert_eq!(at, 4096);
+        assert!(readable);
+
+        let (owner, resources) = active.detach_completed();
+
+        let owner = owner.expect("original pool owner");
+
+        assert!(std::sync::Arc::ptr_eq(
+            &owner,
+            &device.card_constant_spare
+        ));
+
+        assert!(active.owner.is_none());
+        assert!(active.slabs.is_empty());
+        assert_eq!(active.used, 0);
+        assert!(!active.readable);
+
+        return_card_constants(&owner, resources);
+
+        {
+            let pool = owner.lock().unwrap();
+
+            assert!(pool.small.iter().any(|r| r == &first));
+
+            assert_eq!(
+                pool.retained,
+                pool.small.len() as u64 * CARD_CONST_FIRST
+                    + pool.large.len() as u64 * CARD_CONST_FULL
+            );
+        }
+
+        {
+            let pool = foreign.lock().unwrap();
+
+            assert!(pool.small.is_empty());
+            assert!(pool.large.is_empty());
+            assert_eq!(pool.retained, 0);
+        }
+
+        let (reused, at, readable) = active
+            .allocate(device, 4096)
+            .expect("allocation after ownership reset");
+
+        assert_eq!(reused, first);
+        assert_eq!(at, 0);
+        assert!(!readable);
+
+        let (owner, resources) = active.detach_completed();
+
+        return_card_constants(
+            &owner.expect("pool owner"),
+            resources
+        );
+
+        eprintln!("[PASS] Independent pool identities");
+        eprintln!("[PASS] Foreign ownership rejected");
+        eprintln!("[PASS] Allocation state preserved");
+        eprintln!("[PASS] Valid ownership accepted");
+        eprintln!("[PASS] Ownership reset");
+        eprintln!("[PASS] Resources returned to original pool");
+        eprintln!("[PASS] Foreign pool remains empty");
+        eprintln!("[PASS] Resource reuse after ownership reset");
+    }
+
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 device"]
+    fn card_constant_pool_same_slab_readback() {
+        assert!(crate::perf_flags::card_const_pool());
+
+        let device = host().expect("D3D12 host");
+
+        crate::shadow::first_upload_tests::with_object(|bytes| {
+            const SIZE: usize = 4096;
+            const COUNT: usize = 64;
+            const TOTAL: usize = SIZE * COUNT;
+
+            for (i, byte) in bytes.iter_mut().enumerate() {
+                *byte = (i ^ (i >> 8) ^ (i >> 12)) as u8;
+            }
+
+            let expected = bytes[..TOTAL].to_vec();
+            let address = bytes.as_ptr() as u64;
+
+            let shadow = crate::shadow::find(
+                address, TOTAL as u64
+            ).expect("registered shadow");
+
+            let list = device.new_list()
+                .expect("graphics list");
+
+            list.hold_copy(&shadow);
+
+            let mut slab: Option<ID3D12Resource> = None;
+
+            for i in 0..COUNT {
+                let offset = (i * SIZE) as u64;
+
+                let (buffer, at) = list
+                    .card_constants_at(
+                        &shadow,
+                        address + offset,
+                        SIZE as u64,
+                    )
+                    .expect("same-slab production copy");
+
+                assert_eq!(at, offset);
+
+                if let Some(first) = slab.as_ref() {
+                    assert_eq!(&buffer, first);
+                } else {
+                    slab = Some(buffer);
+                }
+            }
+
+            let slab = slab.expect("constant slab");
+
+            {
+                let active = list.active_card_constants
+                    .lock()
+                    .unwrap();
+
+                assert_eq!(active.slabs.len(), 1);
+                assert_eq!(active.slabs[0].1, CARD_CONST_FIRST);
+                assert_eq!(active.used, TOTAL as u64);
+            }
+
+            assert_eq!(
+                list.card_reads.lock().unwrap().len(),
+                COUNT
+            );
+
+            let back = device
+                .read_back_buffer(Pool::Bind, TOTAL as u64)
+                .expect("same-slab readback");
+
+            let constants =
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+
+            unsafe {
+                list.list.ResourceBarrier(&[
+                    transition(
+                        &slab,
+                        constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                ]);
+
+                list.list.CopyBufferRegion(
+                    &back, 0,
+                    &slab, 0,
+                    TOTAL as u64,
+                );
+
+                list.list.ResourceBarrier(&[
+                    transition(
+                        &slab,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        constants,
+                    ),
+                ]);
+            }
+
+            list.close();
+
+            let queue = crate::queues::GRAPHICS;
+
+            let previous = device.signalled[queue]
+                .load(Ordering::Acquire);
+
+            device.execute(&[&list]);
+
+            let submitted = device.signalled[queue]
+                .load(Ordering::Acquire);
+
+            let completed = unsafe {
+                device.fences[queue].GetCompletedValue()
+            };
+
+            assert_ne!(completed, u64::MAX);
+            assert!(submitted > previous);
+            assert!(completed >= submitted);
+
+            let range = D3D12_RANGE {
+                Begin: 0,
+                End: TOTAL,
+            };
+
+            let mut mapped = std::ptr::null_mut();
+
+            let equal = unsafe {
+                back.Map(0, Some(&range), Some(&mut mapped))
+                    .expect("map same-slab readback");
+
+                let equal = !mapped.is_null()
+                    && std::slice::from_raw_parts(
+                        mapped.cast::<u8>(), TOTAL
+                    ) == expected.as_slice();
+
+                back.Unmap(0, Some(&D3D12_RANGE::default()));
+
+                equal
+            };
+
+            assert!(equal, "same-slab GPU data mismatch");
+
+            list.release();
+
+            eprintln!("[PASS] 64 consecutive production copies");
+            eprintln!("[PASS] Single 256 KiB slab");
+            eprintln!("[PASS] All allocation offsets");
+            eprintln!("[PASS] 64 card read dependencies");
+            eprintln!("[PASS] Same-slab GPU integrity: 262144 bytes");
+            eprintln!("[PASS] Submitted fence completed");
+        });
+    }
+
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 device"]
+    fn card_constant_pool_compute_readback() {
+        assert!(crate::perf_flags::card_const_pool());
+
+        let device = host().expect("D3D12 host");
+
+        crate::shadow::first_upload_tests::with_object(|bytes| {
+            const FIRST: usize = 200 << 10;
+            const SECOND: usize = 100 << 10;
+            const TOTAL: usize = FIRST + SECOND;
+
+            for (i, byte) in bytes.iter_mut().enumerate() {
+                *byte = (i ^ (i >> 8) ^ (i >> 16)) as u8 ^ 0xa5;
+            }
+
+            const REUSE_OFFSET: usize = 1 << 20;
+
+            for i in 0..TOTAL {
+                bytes[REUSE_OFFSET + i] = bytes[i] ^ 0xff;
+            }
+
+            let expected = bytes[..TOTAL].to_vec();
+
+            let expected_reuse =
+                bytes[REUSE_OFFSET..REUSE_OFFSET + TOTAL].to_vec();
+
+            assert_ne!(expected, expected_reuse);
+
+            assert!(
+                expected.iter()
+                    .zip(expected_reuse.iter())
+                    .all(|(a, b)| a != b)
+            );
+            let address = bytes.as_ptr() as u64;
+
+            let shadow = crate::shadow::find(
+                address, (REUSE_OFFSET + TOTAL) as u64
+            ).expect("registered shadow");
+
+            let list = device.new_list_for(true)
+                .expect("compute list");
+
+            list.hold_copy(&shadow);
+
+            let (first, first_at) = list
+                .card_constants_at(
+                    &shadow, address, FIRST as u64
+                )
+                .expect("first production slab");
+
+            let (second, second_at) = list
+                .card_constants_at(
+                    &shadow,
+                    address + FIRST as u64,
+                    SECOND as u64,
+                )
+                .expect("second production slab");
+
+            assert_eq!(first_at, 0);
+            assert_eq!(second_at, 0);
+            assert_ne!(first, second);
+
+            let back = device
+                .read_back_buffer(Pool::Bind, TOTAL as u64)
+                .expect("readback buffer");
+
+            let constants =
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+            unsafe {
+                list.list.ResourceBarrier(&[
+                    transition(
+                        &first,
+                        constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                    transition(
+                        &second,
+                        constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                ]);
+
+                list.list.CopyBufferRegion(
+                    &back, 0,
+                    &first, first_at,
+                    FIRST as u64,
+                );
+
+                list.list.CopyBufferRegion(
+                    &back, FIRST as u64,
+                    &second, second_at,
+                    SECOND as u64,
+                );
+
+                list.list.ResourceBarrier(&[
+                    transition(
+                        &first,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        constants,
+                    ),
+                    transition(
+                        &second,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        constants,
+                    ),
+                ]);
+            }
+
+            list.close();
+
+            let queue = crate::queues::COMPUTE;
+
+            let previous = device.signalled[queue]
+                .load(Ordering::Acquire);
+
+            assert!(late(), "async submissions must be enabled");
+
+            let before = started();
+
+            device.execute_late(
+                vec![crate::list::Detached::from_test_host(list)],
+                vec![0],
+                queue,
+                [0; 2],
+            );
+
+            let target = started();
+            assert!(target > before);
+
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::from_secs(30);
+
+            while finished() < target {
+                if std::time::Instant::now() >= deadline {
+                    eprintln!("Compute submission timeout");
+                    std::process::abort();
+                }
+
+                std::thread::sleep(
+                    std::time::Duration::from_millis(1)
+                );
+            }
+
+            let submitted = device.signalled[queue]
+                .load(Ordering::Acquire);
+
+            let completed = unsafe {
+                device.fences[queue].GetCompletedValue()
+            };
+
+            assert_ne!(completed, u64::MAX, "device removed");
+            assert!(submitted > previous);
+            assert!(completed >= submitted);
+
+            let range = D3D12_RANGE {
+                Begin: 0,
+                End: TOTAL,
+            };
+
+            let mut mapped = std::ptr::null_mut();
+
+            let equal = unsafe {
+                back.Map(0, Some(&range), Some(&mut mapped))
+                    .expect("map production readback");
+
+                let equal = !mapped.is_null()
+                    && std::slice::from_raw_parts(
+                        mapped.cast::<u8>(), TOTAL
+                    ) == expected.as_slice();
+
+                back.Unmap(0, Some(&D3D12_RANGE::default()));
+
+                equal
+            };
+
+            assert!(equal, "production GPU data mismatch");
+
+            assert!(finished() >= target);
+
+            // Landing and recycling happen on different threads.
+            // Observe the actual pool before attempting reuse.
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::from_secs(10);
+
+            loop {
+                let returned = {
+                    let pool = device.card_constant_spare
+                        .lock()
+                        .unwrap();
+
+                    pool.small.iter().any(|r| r == &first)
+                        && pool.large.iter().any(|r| r == &second)
+                };
+
+                if returned {
+                    break;
+                }
+
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Compute resources did not return to the pool"
+                );
+
+                std::thread::sleep(
+                    std::time::Duration::from_millis(1)
+                );
+            }
+
+            {
+                let pool = device.card_constant_spare
+                    .lock()
+                    .unwrap();
+
+                assert_eq!(
+                    pool.retained,
+                    pool.small.len() as u64 * CARD_CONST_FIRST
+                        + pool.large.len() as u64 * CARD_CONST_FULL
+                );
+
+                assert!(pool.retained <= CARD_CONST_SPARE_MOST);
+            }
+
+            let graphics = device.new_list()
+                .expect("graphics reuse list");
+
+            let reuse_address = address + REUSE_OFFSET as u64;
+
+            graphics.hold_copy(&shadow);
+
+            let (reused_first, at) = graphics
+                .card_constants_at(
+                    &shadow, reuse_address, FIRST as u64
+                )
+                .expect("graphics small slab reuse");
+
+            assert_eq!(reused_first, first);
+            assert_eq!(at, 0);
+
+            let (reused_second, at) = graphics
+                .card_constants_at(
+                    &shadow,
+                    reuse_address + FIRST as u64,
+                    SECOND as u64,
+                )
+                .expect("graphics large slab reuse");
+
+            assert_eq!(reused_second, second);
+            assert_eq!(at, 0);
+
+            let graphics_back = device
+                .read_back_buffer(Pool::Bind, TOTAL as u64)
+                .expect("graphics reuse readback");
+
+            let graphics_constants =
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+
+            unsafe {
+                graphics.list.ResourceBarrier(&[
+                    transition(
+                        &reused_first,
+                        graphics_constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                    transition(
+                        &reused_second,
+                        graphics_constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                ]);
+
+                graphics.list.CopyBufferRegion(
+                    &graphics_back, 0,
+                    &reused_first, 0,
+                    FIRST as u64,
+                );
+
+                graphics.list.CopyBufferRegion(
+                    &graphics_back, FIRST as u64,
+                    &reused_second, 0,
+                    SECOND as u64,
+                );
+
+                graphics.list.ResourceBarrier(&[
+                    transition(
+                        &reused_first,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        graphics_constants,
+                    ),
+                    transition(
+                        &reused_second,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        graphics_constants,
+                    ),
+                ]);
+            }
+
+            graphics.close();
+
+            let graphics_queue = crate::queues::GRAPHICS;
+
+            let before = device.signalled[graphics_queue]
+                .load(Ordering::Acquire);
+
+            device.execute(&[&graphics]);
+
+            let submitted = device.signalled[graphics_queue]
+                .load(Ordering::Acquire);
+
+            let completed = unsafe {
+                device.fences[graphics_queue].GetCompletedValue()
+            };
+
+            assert_ne!(completed, u64::MAX);
+            assert!(submitted > before);
+            assert!(completed >= submitted);
+
+            let range = D3D12_RANGE {
+                Begin: 0,
+                End: TOTAL,
+            };
+
+            let mut mapped = std::ptr::null_mut();
+
+            let equal = unsafe {
+                graphics_back.Map(
+                    0, Some(&range), Some(&mut mapped)
+                ).expect("map reused graphics resources");
+
+                let equal = !mapped.is_null()
+                    && std::slice::from_raw_parts(
+                        mapped.cast::<u8>(), TOTAL
+                    ) == expected_reuse.as_slice();
+
+                graphics_back.Unmap(
+                    0, Some(&D3D12_RANGE::default())
+                );
+
+                equal
+            };
+
+            assert!(equal, "recycled resource overwrite mismatch");
+
+            eprintln!("[PASS] Recycled resource overwrite");
+            eprintln!("[PASS] Distinct source regions");
+            eprintln!("[PASS] Every source byte changed");
+            eprintln!("[PASS] New GPU contents: 307200 bytes");
+
+            graphics.release();
+
+            eprintln!("[PASS] Cross-queue GPU data integrity");
+            eprintln!("[PASS] Reused resource readback: 307200 bytes");
+
+            {
+                let pool = device.card_constant_spare
+                    .lock()
+                    .unwrap();
+
+                assert!(pool.small.iter().any(|r| r == &first));
+                assert!(pool.large.iter().any(|r| r == &second));
+
+                assert_eq!(
+                    pool.retained,
+                    pool.small.len() as u64 * CARD_CONST_FIRST
+                        + pool.large.len() as u64 * CARD_CONST_FULL
+                );
+            }
+
+            eprintln!("[PASS] Compute resources returned");
+            eprintln!("[PASS] Pool accounting preserved");
+            eprintln!("[PASS] Cross-queue resource reuse");
+            eprintln!("[PASS] Reused resources executed on Graphics");
+            eprintln!("[PASS] Graphics resources returned again");
+
+            eprintln!("[PASS] Production Compute submission");
+            eprintln!("[PASS] First slab: 204800 bytes");
+            eprintln!("[PASS] Second slab: 102400 bytes");
+            eprintln!("[PASS] GPU readback: 307200 bytes");
+            eprintln!("[PASS] Submitted fence completed");
+            eprintln!("[PASS] Async submission landed");
+        });
+    }
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 device"]
+    fn card_constant_pool_production_readback() {
+        assert!(crate::perf_flags::card_const_pool());
+
+        let device = host().expect("D3D12 host");
+
+        crate::shadow::first_upload_tests::with_object(|bytes| {
+            const FIRST: usize = 200 << 10;
+            const SECOND: usize = 100 << 10;
+            const TOTAL: usize = FIRST + SECOND;
+
+            for (i, byte) in bytes.iter_mut().enumerate() {
+                *byte = (i ^ (i >> 8) ^ (i >> 16)) as u8 ^ 0xa5;
+            }
+
+            let expected = bytes[..TOTAL].to_vec();
+            let address = bytes.as_ptr() as u64;
+
+            let shadow = crate::shadow::find(
+                address, TOTAL as u64
+            ).expect("registered shadow");
+
+            let list = device.new_list()
+                .expect("graphics list");
+
+            list.hold_copy(&shadow);
+
+            let (first, first_at) = list
+                .card_constants_at(
+                    &shadow, address, FIRST as u64
+                )
+                .expect("first production slab");
+
+            let (second, second_at) = list
+                .card_constants_at(
+                    &shadow,
+                    address + FIRST as u64,
+                    SECOND as u64,
+                )
+                .expect("second production slab");
+
+            assert_eq!(first_at, 0);
+            assert_eq!(second_at, 0);
+            assert_ne!(first, second);
+
+            let back = device
+                .read_back_buffer(Pool::Bind, TOTAL as u64)
+                .expect("readback buffer");
+
+            let constants =
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+
+            unsafe {
+                list.list.ResourceBarrier(&[
+                    transition(
+                        &first,
+                        constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                    transition(
+                        &second,
+                        constants,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                ]);
+
+                list.list.CopyBufferRegion(
+                    &back, 0,
+                    &first, first_at,
+                    FIRST as u64,
+                );
+
+                list.list.CopyBufferRegion(
+                    &back, FIRST as u64,
+                    &second, second_at,
+                    SECOND as u64,
+                );
+
+                list.list.ResourceBarrier(&[
+                    transition(
+                        &first,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        constants,
+                    ),
+                    transition(
+                        &second,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        constants,
+                    ),
+                ]);
+            }
+
+            list.close();
+
+            let queue = crate::queues::GRAPHICS;
+
+            let previous = device.signalled[queue]
+                .load(Ordering::Acquire);
+
+            device.execute(&[&list]);
+
+            let submitted = device.signalled[queue]
+                .load(Ordering::Acquire);
+
+            let completed = unsafe {
+                device.fences[queue].GetCompletedValue()
+            };
+
+            assert_ne!(completed, u64::MAX, "device removed");
+            assert!(submitted > previous);
+            assert!(completed >= submitted);
+
+            let range = D3D12_RANGE {
+                Begin: 0,
+                End: TOTAL,
+            };
+
+            let mut mapped = std::ptr::null_mut();
+
+            let equal = unsafe {
+                back.Map(0, Some(&range), Some(&mut mapped))
+                    .expect("map production readback");
+
+                let equal = !mapped.is_null()
+                    && std::slice::from_raw_parts(
+                        mapped.cast::<u8>(), TOTAL
+                    ) == expected.as_slice();
+
+                back.Unmap(0, Some(&D3D12_RANGE::default()));
+
+                equal
+            };
+
+            assert!(equal, "production GPU data mismatch");
+
+            list.release();
+
+            assert!(
+                list.active_card_constants
+                    .lock()
+                    .unwrap()
+                    .slabs
+                    .is_empty()
+            );
+
+            eprintln!("[PASS] Production Graphics submission");
+            eprintln!("[PASS] First slab: 204800 bytes");
+            eprintln!("[PASS] Second slab: 102400 bytes");
+            eprintln!("[PASS] GPU readback: 307200 bytes");
+            eprintln!("[PASS] Submitted fence completed");
+            eprintln!("[PASS] Completed resources returned");
+        });
+    }
+
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 device"]
+    fn card_constant_pool_production_recording() {
+        assert!(crate::perf_flags::card_const_pool());
+
+        let device = host().expect("D3D12 host");
+
+        crate::shadow::first_upload_tests::with_object(|bytes| {
+            let address = bytes.as_ptr() as u64;
+
+            let shadow = crate::shadow::find(address, 4)
+                .expect("registered shadow");
+
+            let list = device.new_list()
+                .expect("graphics list");
+
+            list.hold_copy(&shadow);
+
+            let (first, at) = list
+                .card_constants_at(&shadow, address, 4)
+                .expect("first production copy");
+
+            assert_eq!(at, 0);
+
+            let (same, at) = list
+                .card_constants_at(&shadow, address, 300)
+                .expect("second production copy");
+
+            assert_eq!(first, same);
+            assert_eq!(at, 256);
+
+            let (same, at) = list
+                .card_constants_at(&shadow, address, 200 << 10)
+                .expect("third production copy");
+
+            assert_eq!(first, same);
+            assert_eq!(at, 768);
+
+            let (second, at) = list
+                .card_constants_at(&shadow, address, 100 << 10)
+                .expect("second production slab");
+
+            assert_ne!(first, second);
+            assert_eq!(at, 0);
+
+            {
+                let active = list.active_card_constants
+                    .lock()
+                    .unwrap();
+
+                assert_eq!(active.slabs.len(), 2);
+                assert_eq!(active.slabs[0].1, CARD_CONST_FIRST);
+                assert_eq!(active.slabs[1].1, CARD_CONST_FULL);
+                assert!(active.readable);
+            }
+
+            assert_eq!(
+                list.card_reads.lock().unwrap().len(),
+                4
+            );
+
+            assert!(
+                list.card_constants.lock().unwrap().is_none()
+            );
+
+            list.close();
+
+            // Recording-only test: no GPU submission.
+            list.release();
+
+            assert!(
+                list.active_card_constants
+                    .lock()
+                    .unwrap()
+                    .slabs
+                    .is_empty()
+            );
+
+            eprintln!("[PASS] Production recording path");
+            eprintln!("[PASS] Consecutive constant copies");
+            eprintln!("[PASS] 256-byte alignment");
+            eprintln!("[PASS] Production slab rollover");
+            eprintln!("[PASS] Four card read dependencies");
+            eprintln!("[PASS] Original allocator bypassed");
+            eprintln!("[PASS] Completed ownership cleanup");
+        });
+    }
+
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 hardware device"]
+    fn card_constant_pool_hardware_multi_slab() {
+        use windows::core::Interface;
+
+        assert!(crate::perf_flags::card_const_pool());
+
+        let device = host().expect("D3D12 host");
+        let list = device.new_list().expect("graphics list");
+
+        list.mark_dirty(DIRTY_CARD_CONSTANTS);
+
+        let (small, large, third) = {
+            let mut active = list.active_card_constants
+                .lock()
+                .unwrap();
+
+            let (small, at, readable) = active
+                .allocate(device, 256)
+                .expect("first allocation");
+
+            assert_eq!(at, 0);
+            assert!(!readable);
+            assert_eq!(
+                unsafe { small.GetDesc().Width },
+                CARD_CONST_FIRST
+            );
+
+            let (same, at, _) = active
+                .allocate(device, CARD_CONST_FIRST - 256)
+                .expect("fill first slab");
+
+            assert_eq!(same.as_raw(), small.as_raw());
+            assert_eq!(at, 256);
+
+            let (large, at, readable) = active
+                .allocate(device, CARD_CONST_FULL)
+                .expect("second slab");
+
+            assert_eq!(at, 0);
+            assert!(!readable);
+            assert_ne!(large.as_raw(), small.as_raw());
+
+            assert_eq!(
+                unsafe { large.GetDesc().Width },
+                CARD_CONST_FULL
+            );
+
+            let (third, at, readable) = active
+                .allocate(device, 256)
+                .expect("third slab");
+
+            assert_eq!(at, 0);
+            assert!(!readable);
+            assert_ne!(third.as_raw(), large.as_raw());
+            assert_ne!(third.as_raw(), small.as_raw());
+
+            assert_eq!(
+                unsafe { third.GetDesc().Width },
+                CARD_CONST_FULL
+            );
+
+            assert!(
+                active.allocate(
+                    device, CARD_CONST_FULL + 256
+                ).is_none()
+            );
+
+            (small, large, third)
+        };
+
+        // No GPU commands were recorded in this list.
+        list.close();
+        list.release();
+
+        let next = device.new_list().expect("second list");
+        next.mark_dirty(DIRTY_CARD_CONSTANTS);
+
+        {
+            let mut active = next.active_card_constants
+                .lock()
+                .unwrap();
+
+            let (reused_small, at, readable) = active
+                .allocate(device, CARD_CONST_FIRST)
+                .expect("reuse small slab");
+
+            assert_eq!(reused_small.as_raw(), small.as_raw());
+            assert_eq!(at, 0);
+            assert!(!readable);
+
+            let (reused_large, at, readable) = active
+                .allocate(device, CARD_CONST_FULL)
+                .expect("reuse large slab");
+
+            assert!(
+                reused_large.as_raw() == large.as_raw()
+                    || reused_large.as_raw() == third.as_raw()
+            );
+
+            assert_eq!(at, 0);
+            assert!(!readable);
+        }
+
+        next.close();
+        next.release();
+
+        eprintln!("[PASS] Initial slab: 256 KiB");
+        eprintln!("[PASS] Additional slabs: 2 x 1 MiB");
+        eprintln!("[PASS] Exact capacity and alignment");
+        eprintln!("[PASS] Oversized allocation rejected");
+        eprintln!("[PASS] Multiple resources recycled");
+    }
+
+
+    #[test]
+    #[ignore = "requires an isolated D3D12 hardware device"]
+    fn card_constant_pool_hardware_readback() {
+        use windows::core::Interface;
+
+        assert!(
+            crate::perf_flags::card_const_pool(),
+            "run with BOGDY_CARD_CONST_POOL=1"
+        );
+
+        let device = host().expect("D3D12 host");
+        let list = device.new_list().expect("graphics list");
+
+        const BYTES: usize = 4096;
+
+        let expected: Vec<u8> = (0..BYTES)
+            .map(|i| (i ^ (i >> 8)) as u8 ^ 0xa5)
+            .collect();
+
+        let (upload, ptr) = device
+            .upload_buffer(Pool::Bind, BYTES as u64)
+            .expect("upload buffer");
+
+        assert!(!ptr.is_null());
+
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                expected.as_ptr(),
+                ptr,
+                BYTES,
+            );
+        }
+
+        let back = device
+            .read_back_buffer(Pool::Bind, BYTES as u64)
+            .expect("readback buffer");
+
+        list.mark_dirty(DIRTY_CARD_CONSTANTS);
+
+        let (buffer, at, readable) = {
+            let mut active = list.active_card_constants
+                .lock()
+                .unwrap();
+
+            active.allocate(device, BYTES as u64)
+                .expect("first pooled allocation")
+        };
+
+        assert_eq!(at, 0);
+        assert!(!readable);
+
+        unsafe {
+            assert_eq!(buffer.GetDesc().Width, CARD_CONST_FIRST);
+        }
+
+        let original = buffer.as_raw();
+
+        list.note_gpu_work();
+
+        unsafe {
+            list.list.CopyBufferRegion(
+                &buffer, at, &upload, 0, BYTES as u64,
+            );
+
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            )]);
+
+            list.list.CopyBufferRegion(
+                &back, 0, &buffer, at, BYTES as u64,
+            );
+        }
+
+        list.close();
+
+        let queue = crate::queues::GRAPHICS;
+        let previous = device.signalled[queue]
+            .load(Ordering::Acquire);
+
+        device.execute(&[&list]);
+
+        let completed = unsafe {
+            device.fences[queue].GetCompletedValue()
+        };
+
+        assert_ne!(completed, u64::MAX, "device removed");
+        assert!(completed > previous, "GPU work did not finish");
+
+        let range = D3D12_RANGE {
+            Begin: 0,
+            End: BYTES,
+        };
+
+        let mut mapped = std::ptr::null_mut();
+
+        let equal = unsafe {
+            back.Map(0, Some(&range), Some(&mut mapped))
+                .expect("map readback");
+
+            let equal = !mapped.is_null()
+                && std::slice::from_raw_parts(
+                    mapped.cast::<u8>(), BYTES
+                ) == expected.as_slice();
+
+            back.Unmap(0, Some(&D3D12_RANGE::default()));
+            equal
+        };
+
+        assert!(equal, "GPU data corruption");
+
+        list.reset();
+        list.mark_dirty(DIRTY_CARD_CONSTANTS);
+
+        let (reused, offset, readable) = {
+            let mut active = list.active_card_constants
+                .lock()
+                .unwrap();
+
+            active.allocate(device, BYTES as u64)
+                .expect("reused pooled allocation")
+        };
+
+        assert_eq!(reused.as_raw(), original);
+        assert_eq!(offset, 0);
+        assert!(!readable);
+
+        list.close();
+        list.release();
+
+        eprintln!("[PASS] D3D12 allocation: 256 KiB");
+        eprintln!("[PASS] GPU readback: 4096 bytes");
+        eprintln!("[PASS] Graphics fence completed");
+        eprintln!("[PASS] Original resource reused");
+    }
+
+
+    #[test]
+    fn empty_pool_has_no_resources() {
+        let mut pool = CardConstantPool::<u64>::new();
+
+        assert_eq!(pool.retained, 0);
+        assert_eq!(pool.take(CARD_CONST_FIRST), None);
+        assert_eq!(pool.take(CARD_CONST_FULL), None);
+    }
+
+    #[test]
+    fn pool_reuses_small_resources() {
+        let mut pool = CardConstantPool::new();
+
+        assert_eq!(pool.give(42, CARD_CONST_FIRST), Ok(()));
+        assert_eq!(pool.retained, CARD_CONST_FIRST);
+        assert_eq!(pool.take(CARD_CONST_FIRST), Some(42));
+        assert_eq!(pool.retained, 0);
+    }
+
+    #[test]
+    fn pool_reuses_large_resources() {
+        let mut pool = CardConstantPool::new();
+
+        assert_eq!(pool.give(84, CARD_CONST_FULL), Ok(()));
+        assert_eq!(pool.take(CARD_CONST_FULL), Some(84));
+        assert_eq!(pool.retained, 0);
+    }
+
+    #[test]
+    fn pool_preserves_size_classes() {
+        let mut pool = CardConstantPool::new();
+
+        assert_eq!(pool.give(1, CARD_CONST_FIRST), Ok(()));
+        assert_eq!(pool.give(2, CARD_CONST_FULL), Ok(()));
+
+        assert_eq!(pool.take(CARD_CONST_FULL), Some(2));
+        assert_eq!(pool.take(CARD_CONST_FIRST), Some(1));
+        assert_eq!(pool.retained, 0);
+    }
+
+    #[test]
+    fn pool_enforces_shared_retention_limit() {
+        let mut pool = CardConstantPool::new();
+
+        for i in 0..31 {
+            assert_eq!(pool.give(i, CARD_CONST_FULL), Ok(()));
+        }
+
+        for i in 31..35 {
+            assert_eq!(pool.give(i, CARD_CONST_FIRST), Ok(()));
+        }
+
+        assert_eq!(pool.retained, CARD_CONST_SPARE_MOST);
+        assert_eq!(pool.give(100, CARD_CONST_FIRST), Err(100));
+        assert_eq!(pool.give(101, CARD_CONST_FULL), Err(101));
+
+        assert!(pool.take(CARD_CONST_FULL).is_some());
+        assert_eq!(pool.give(102, CARD_CONST_FULL), Ok(()));
+        assert_eq!(pool.retained, CARD_CONST_SPARE_MOST);
+    }
+
+    #[test]
+    fn pool_rejects_unsupported_sizes() {
+        let mut pool = CardConstantPool::new();
+
+        for size in [0, 256, 512 << 10, 2 << 20, u64::MAX] {
+            assert_eq!(pool.give(99, size), Err(99));
+            assert_eq!(pool.take(size), None);
+        }
+
+        assert_eq!(pool.retained, 0);
+    }
+
+    #[test]
+    fn pool_preserves_accounting_across_reuse() {
+        let mut pool = CardConstantPool::new();
+
+        for i in 0..10_000 {
+            assert_eq!(pool.give(i, CARD_CONST_FIRST), Ok(()));
+            assert_eq!(pool.give(i, CARD_CONST_FULL), Ok(()));
+
+            assert_eq!(
+                pool.retained,
+                CARD_CONST_FIRST + CARD_CONST_FULL
+            );
+
+            assert_eq!(pool.take(CARD_CONST_FIRST), Some(i));
+            assert_eq!(pool.take(CARD_CONST_FULL), Some(i));
+            assert_eq!(pool.retained, 0);
+        }
+    }
+}
+
+
 const DIRTY_SYNCED_TWIN: u16 = 1 << 0;
 const DIRTY_BARRIER_BATCHES: u16 = 1 << 1;
 const DIRTY_NAMED: u16 = 1 << 2;
@@ -2883,6 +4491,8 @@ pub(crate) struct HostList {
     /// the buffer, the bytes used, and whether it is in the constant buffer
     /// state (it decays to the common state when a submission has run).
     card_constants: Mutex<Option<(ID3D12Resource, u64, bool)>>,
+    /// Experimental constant slabs owned by this command list.
+    active_card_constants: Mutex<ActiveCardConstants>,
     /// What those copies read: the host copy (its pointer) and the title
     /// addresses (from, to), for the order between the host queues
     /// ([`Touch`]).
@@ -8136,6 +9746,7 @@ impl Host {
                 card_budget: OnceLock::new(),
                 indirect_args: Mutex::default(),
                 card_constants: Mutex::default(),
+                active_card_constants: Mutex::default(),
                 card_reads: Mutex::default(),
                 rt_read: std::sync::atomic::AtomicBool::new(false),
                 rt_write: std::sync::atomic::AtomicBool::new(false),
@@ -12806,6 +14417,24 @@ impl HostList {
         // (`BOGDY_FSR_HUDLESS`: a copy of a list reset unsubmitted is let go at once.)
         crate::hudless::cancel(self.hudless.swap(0, Ordering::Relaxed));
         if dirty & DIRTY_CARD_CONSTANTS != 0
+            && crate::perf_flags::card_const_pool()
+        {
+            let completed = {
+                let mut active = self.active_card_constants
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+
+                active.detach_completed()
+            };
+
+            let (owner, resources) = completed;
+
+            if let Some(owner) = owner {
+                return_card_constants(&owner, resources);
+            }
+        }
+
+        if dirty & DIRTY_CARD_CONSTANTS != 0
             && let Some(c) = self.card_constants.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
         {
             // Every submission of the list has run: the buffer is free, and
@@ -13470,8 +15099,16 @@ impl HostList {
         if len == 0 || shadow.left(address) < len {
             return None;
         }
-        let room = len.next_multiple_of(256);
+        let room = len.checked_add(255)? & !255u64;
+        address.checked_add(len)?;
+
         self.mark_dirty(DIRTY_CARD_CONSTANTS | DIRTY_CARD_READS);
+
+        if crate::perf_flags::card_const_pool() {
+            return self.card_constants_pooled(
+                host, shadow, address, offset, len, room,
+            );
+        }
         let mut c = self.card_constants.lock().unwrap_or_else(|e| e.into_inner());
         if c.is_none() {
             let buffer = host.uav_buffer(Pool::Bind, SIZE)?;
@@ -13497,6 +15134,34 @@ impl HostList {
                 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
         };
         self.note_gpu_work();
+
+        // Goldkuste 2.7.0: experimental scoped NVIDIA barriers.
+        // The legacy path and OPT002 allocation policy remain intact.
+        if crate::barriers::card_copy_scoped() {
+            crate::barriers::card_copy_before(
+                self, Some(&shadow.buffer), buffer, *readable,
+            );
+
+            unsafe {
+                self.list.CopyBufferRegion(
+                    buffer, at, &shadow.buffer, offset, len,
+                )
+            };
+
+            crate::barriers::card_copy_after(
+                self, Some(&shadow.buffer), buffer,
+            );
+
+            *readable = true;
+
+            self.card_reads.lock().unwrap_or_else(|e| e.into_inner()).push((
+                std::ptr::from_ref(shadow) as usize,
+                address as usize,
+                (address + len) as usize,
+            ));
+
+            return Some((buffer.clone(), at));
+        }
         // SAFETY: an open list; both buffers are live and the ranges inside
         // them (checked above).
         unsafe {
@@ -13518,6 +15183,99 @@ impl HostList {
             ));
             Some((buffer.clone(), at))
         }
+    }
+
+    /// Record constant copies using device-owned pooled slabs.
+    /// Preserves the original resource states and barriers.
+    fn card_constants_pooled(
+        &self,
+        host: &Host,
+        shadow: &crate::shadow::Shadow,
+        address: u64,
+        offset: u64,
+        len: u64,
+        room: u64,
+    ) -> Option<(ID3D12Resource, u64)> {
+        let end = address.checked_add(len)?;
+
+        let mut active = self.active_card_constants
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        let (buffer, at, readable) = active.allocate(host, room)?;
+
+        let constants = if self.compute {
+            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+        } else {
+            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+        };
+
+        self.note_gpu_work();
+
+        // SAFETY: the command list is open, both resources
+        // remain live, and the copy ranges have been validated.
+        if crate::barriers::card_copy_scoped() {
+            crate::barriers::card_copy_before(
+                self, Some(&shadow.buffer), &buffer, readable,
+            );
+
+            // SAFETY: the list is open, both resources remain
+            // live, and the original allocation checks are retained.
+            unsafe {
+                self.list.CopyBufferRegion(
+                    &buffer, at, &shadow.buffer, offset, len,
+                );
+            }
+
+            crate::barriers::card_copy_after(
+                self, Some(&shadow.buffer), &buffer,
+            );
+        } else {
+            unsafe {
+                if readable {
+                    self.list.ResourceBarrier(&[transition(
+                        &buffer,
+                        constants,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    )]);
+                }
+
+                self.list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
+                    Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+                    ..Default::default()
+                }]);
+
+                self.list.CopyBufferRegion(
+                    &buffer,
+                    at,
+                    &shadow.buffer,
+                    offset,
+                    len,
+                );
+
+                self.list.ResourceBarrier(&[transition(
+                    &buffer,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    constants,
+                )]);
+            }
+        }
+
+        active.readable = true;
+
+        self.card_reads
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((
+                std::ptr::from_ref(shadow) as usize,
+                address as usize,
+                end as usize,
+            ));
+
+        Some((buffer, at))
     }
 
     /// [`copy_late`], at a title buffer copy the submission's plan takes to

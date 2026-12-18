@@ -5805,6 +5805,9 @@ impl State {
         crate::passrec::after(list, recorded);
         #[cfg(feature = "diagnostics")]
         self.note_views(list, true, None);
+        for stage in &p.stages {
+            crate::barriers::window_wait(list, &stage.shader.hash);
+        }
         inc_dispatched();
     }
 
@@ -9107,6 +9110,9 @@ impl State {
         #[cfg(feature = "diagnostics")]
         self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
         if kind == DISPATCH {
+            for stage in &p.stages {
+                crate::barriers::window_wait(list, &stage.shader.hash);
+            }
             inc_dispatched();
         } else {
             inc_drawn();

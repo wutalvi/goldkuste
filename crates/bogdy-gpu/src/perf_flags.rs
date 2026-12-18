@@ -153,6 +153,23 @@ pub(crate) fn cut_input_views() -> bool {
     })
 }
 
+/// Independent locks for placed-buffer heap kinds.
+/// Experimental: disabled unless explicitly requested.
+/// The policy remains fixed for the lifetime of the process.
+#[inline]
+pub(crate) fn heap_kind_locks() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+
+    *ON.get_or_init(|| {
+        let on = opt_in_env("BOGDY_HEAP_KIND_LOCKS");
+        tracing::info!(
+            on,
+            "perf: independent heap kind locks (BOGDY_HEAP_KIND_LOCKS, opt-in)"
+        );
+        on
+    })
+}
+
 /// Retain bounded upload capacity across bursts, subject to memory pressure.
 #[inline]
 pub(crate) fn upload_heap_retain() -> bool {
@@ -224,4 +241,45 @@ mod tests {
             assert!(!flag_on(Some(OsStr::new(v))), "{v:?} should turn the flag off");
         }
     }
+}
+
+
+/// Shared device-local constant buffer pool.
+/// Experimental on all GPU vendors.
+/// Disabled unless explicitly requested.
+/// The policy remains fixed for the lifetime of the process.
+#[inline]
+pub(crate) fn card_const_pool() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+
+    *ON.get_or_init(|| {
+        let on = opt_in_env("BOGDY_CARD_CONST_POOL");
+
+        tracing::info!(
+            on,
+            "perf: shared card constant pool (BOGDY_CARD_CONST_POOL, opt-in)"
+        );
+
+        on
+    })
+}
+
+/// Cache-line-isolated host memory accounting (Goldkuste OPT-006).
+/// Experimental on all GPU vendors.
+/// Disabled unless explicitly requested with the value `1`.
+/// The accounting backend is fixed for the lifetime of the process.
+#[inline]
+pub(crate) fn vram_accounting_aligned() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+
+    *ON.get_or_init(|| {
+        let on = std::env::var("BOGDY_VRAM_ACCOUNTING_ALIGNED").as_deref() == Ok("1");
+
+        tracing::info!(
+            on,
+            "perf: cache-line-isolated VRAM accounting (BOGDY_VRAM_ACCOUNTING_ALIGNED, opt-in)"
+        );
+
+        on
+    })
 }

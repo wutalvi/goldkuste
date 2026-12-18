@@ -118,3 +118,112 @@
     border-radius: 6px;
     background: rgba(0,0,0,.25);
 }
+
+
+/* GOLDKUSTE_USER_INTERFACE_POLISH_V1 */
+
+.lw-panel {
+    color: var(--neon-text);
+    min-width: 0;
+}
+
+.lw-panel .lw-header {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--neon-line);
+}
+
+.lw-panel .lw-field {
+    min-width: 0;
+}
+
+.lw-panel .lw-grid {
+    grid-template-columns: repeat(
+        auto-fit, minmax(min(100%, 240px), 1fr)
+    );
+    gap: 14px;
+}
+
+.lw-panel .lw-field label {
+    color: var(--neon-ivory);
+    font-weight: 500;
+}
+
+.lw-panel .lw-note {
+    color: var(--neon-text);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.lw-panel .lw-profile-location {
+    border: 1px solid var(--neon-line);
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: var(--neon-card);
+}
+
+.lw-panel .lw-profile-location summary {
+    color: var(--neon-ivory);
+    cursor: pointer;
+    font-weight: 500;
+}
+
+.lw-panel .lw-profile-location[open] summary {
+    margin-bottom: 12px;
+    color: var(--neon-gold);
+}
+
+.lw-panel .lw-profile-location .lw-note {
+    display: block;
+    margin-top: 6px;
+}
+
+.lw-panel .lw-toggle {
+    gap: 20px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--neon-line);
+}
+
+.lw-panel .lw-toggle small {
+    color: var(--neon-text);
+    line-height: 1.5;
+}
+
+.lw-panel select {
+    min-height: 42px;
+    color-scheme: dark;
+    background-color: var(--neon-card);
+    color: var(--neon-ivory);
+    border-color: var(--neon-line);
+}
+
+.lw-panel input[type="checkbox"] {
+    accent-color: var(--neon-gold);
+    flex-shrink: 0;
+}
+
+.lw-panel button:focus-visible,
+.lw-panel select:focus-visible,
+.lw-panel summary:focus-visible,
+.lw-panel input:focus-visible {
+    outline: 2px solid var(--neon-cyan);
+    outline-offset: 3px;
+}
+
+.lw-panel .lw-primary:not(:disabled) {
+    background: var(--neon-accent);
+    color: var(--neon-ground);
+    font-weight: 600;
+}
+
+.lw-panel .lw-path {
+    overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lw-panel *,
+    .lw-panel *::before,
+    .lw-panel *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}

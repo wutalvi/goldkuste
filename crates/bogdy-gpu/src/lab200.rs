@@ -201,7 +201,7 @@ impl Run {
             "Por debajo de 200 de media"
         };
         let mut txt = format!(
-            "Goldküste 2.6.6 Stable | Windows x64 | Perfil {profile} | {SECONDS} s\n{status}\n\nRender {rw}x{rh} | Salida {ow}x{oh}\nMotor {base:.2} FPS | Salida DXGI {out:.2} FPS\nOriginales aceptados {real} | Generados aceptados {generated}\nSegundos con al menos 200 FPS {passed}/{SECONDS} | Mínimo en 1 s {min}\nPresent sin S_OK {failed} | Cambió la resolución {} | Pérdida de foco {}\n",
+            "Goldküste 2.7.0 Beta 2+3 | Windows x64 | Perfil {profile} | {SECONDS} s\n{status}\n\nRender {rw}x{rh} | Salida {ow}x{oh}\nMotor {base:.2} FPS | Salida DXGI {out:.2} FPS\nOriginales aceptados {real} | Generados aceptados {generated}\nSegundos con al menos 200 FPS {passed}/{SECONDS} | Mínimo en 1 s {min}\nPresent sin S_OK {failed} | Cambió la resolución {} | Pérdida de foco {}\n",
             yn(self.changed),
             yn(self.unfocused)
         );

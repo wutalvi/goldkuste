@@ -3699,6 +3699,10 @@ pub(super) fn sync_worker_priority(bulk: bool, current_bulk: &mut Option<bool>) 
 /// causes multi-second priority-inversion stalls whenever `bogdy-list-*` waits
 /// synchronously inside `CreateGraphicsPipelineState`.
 fn sync_driver_compiler_priority(bulk: bool) {
+    // GOLDKUSTE_NV_COMPILER_VENDOR_GATE_V1
+    if !crate::vendor::is_nvidia() {
+        return;
+    }
     static ENABLED: OnceLock<bool> = OnceLock::new();
     if !*ENABLED.get_or_init(|| {
         std::env::var("BOGDY_THROTTLE_NV_COMPILER")

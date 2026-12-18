@@ -36,6 +36,9 @@ pub(crate) const RESIDENCY_PRIORITY: &str = "BOGDY_NV_RESIDENCY_PRIORITY";
 /// first, on a CPU with two unequal L3 caches.
 pub(crate) const PRELOAD_L3: &str = "BOGDY_NV_PRELOAD_L3";
 
+/// Experimental NVIDIA window-culling synchronization.
+pub(crate) const WINDOW_WAIT: &str = "BOGDY_NV_WINDOW_WAIT";
+
 /// Whether `value` of a switch says yes: `1`, `on`, `true` or `yes`. Unset,
 /// empty or anything else is no.
 pub(crate) fn opt_in(value: Option<&str>) -> bool {
@@ -94,8 +97,8 @@ pub(crate) fn preload_l3() -> bool {
 
 /// Every switch of this module, for the tests and the switch lists.
 #[cfg(test)]
-pub(crate) const ALL: [&str; 5] =
-    [ALIAS_SHARE_BY_NEED, HOLD_FREED_VIEWS, DLSSG_RELEASE_WHEN_OFF, RESIDENCY_PRIORITY, PRELOAD_L3];
+pub(crate) const ALL: [&str; 6] =
+    [ALIAS_SHARE_BY_NEED, HOLD_FREED_VIEWS, DLSSG_RELEASE_WHEN_OFF, RESIDENCY_PRIORITY, PRELOAD_L3, WINDOW_WAIT];
 
 #[cfg(test)]
 mod tests {
@@ -181,4 +184,10 @@ mod tests {
             assert!(!script.contains(name), "{name} appears in linux/env_amd.sh");
         }
     }
+}
+
+
+pub(crate) fn window_wait() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    read(&ON, WINDOW_WAIT)
 }

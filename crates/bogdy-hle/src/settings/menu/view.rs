@@ -137,7 +137,7 @@ fn wordmark(s: &mut Scene, subtitle: &str) {
         Part::Gap(4.0),
         Part::Text { text: "BY WUTAL".into(), size: 14.0, weight: Weight::Semibold, colour: neon::PINK, spacing: 0.0 },
     ]);
-    s.text_max(WORDMARK_X + 2.0, 62.0, format!("2.6.6 Stable  |  {subtitle}"), 14.0, Weight::Semibold, neon::TEXT, 700.0);
+    s.text_max(WORDMARK_X + 2.0, 62.0, format!("2.7.0 Beta 2+3  |  {subtitle}"), 14.0, Weight::Semibold, neon::TEXT, 700.0);
 }
 
 fn header(s: &mut Scene, v: &View) {
@@ -341,7 +341,7 @@ mod tests {
         assert!(logo.x >= 0.0 && logo.y >= 0.0 && logo.y + logo.h <= HEADER);
         assert!(logo.x + logo.w < WORDMARK_X, "the logo does not cover the wordmark");
         assert!(s.texts().contains("BY WUTAL") && s.texts().contains("subtitle"));
-        assert!(s.texts().contains("2.6.6 Stable"));
+        assert!(s.texts().contains("2.7.0 Beta 2+3"));
     }
 
     #[test]

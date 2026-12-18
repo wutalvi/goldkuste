@@ -379,6 +379,252 @@ pub fn save_graphics_settings(
     result
 }
 
+// GOLDKUSTE_TELEMETRY_BACKEND_V1
+
+fn telemetry_mode_allowed(mode: &str) -> bool {
+    matches!(
+        mode,
+        "RuntimeEvidence" | "FrameTime" | "VRAM" | "DirectStorage"
+    )
+}
+
+fn analyze_telemetry(
+    profile_id: &str,
+    mode: &str,
+) -> Result<serde_json::Value, String> {
+    use std::process::{Command, Stdio};
+    use std::os::windows::process::CommandExt;
+
+    if !telemetry_mode_allowed(mode) {
+        return Err("Unsupported telemetry mode".into());
+    }
+
+    // GOLDKUSTE_TELEMETRY_EXECUTION_LIMITS_V1
+    let operation = crate::scan_controller::begin("telemetry")?;
+    operation.begin_commit()?;
+
+    ensure_idle()?;
+
+    let profile = find_profile(profile_id)?;
+    let logs = profile.home.join("logs");
+
+    if !logs.is_dir() || !ordinary_path(&logs) {
+        return Err("No runtime logs available".into());
+    }
+
+    let latest = fs::read_dir(&logs)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name()
+                .to_string_lossy()
+                .into_owned();
+
+            if !name.ends_with("-runtime.log")
+                || !path.is_file()
+                || !ordinary_path(&path)
+            {
+                return None;
+            }
+
+            let modified = entry.metadata().ok()?.modified().ok()?;
+
+            Some((modified, path, name))
+        })
+        .max_by_key(|entry| entry.0)
+        .ok_or("No runtime logs available")?;
+
+    let (_, log, filename) = latest;
+
+    let metadata = fs::metadata(&log)
+        .map_err(|e| e.to_string())?;
+
+    if metadata.len() == 0 || metadata.len() > 64 * 1024 * 1024 {
+        return Err("Unsupported runtime log size".into());
+    }
+
+    let config = crate::configuration::load_launcher_config()?;
+
+    if config.engine_directory.trim().is_empty() {
+        return Err("No engine installation selected".into());
+    }
+
+    let engine = PathBuf::from(&config.engine_directory);
+    let scripts = engine.join("scripts");
+    let adapter = scripts.join("Get-GoldkusteTelemetry.ps1");
+
+    if !scripts.is_dir()
+        || !ordinary_path(&scripts)
+        || !adapter.is_file()
+        || !ordinary_path(&adapter)
+    {
+        return Err(
+            "Structured telemetry is unavailable in this engine installation"
+                .into()
+        );
+    }
+
+    use std::time::{Duration, Instant};
+
+    const MAX_STDOUT: u64 = 1024 * 1024;
+    const MAX_STDERR: u64 = 64 * 1024;
+
+    let mut stdout_file = tempfile::tempfile()
+        .map_err(|e| e.to_string())?;
+
+    let mut stderr_file = tempfile::tempfile()
+        .map_err(|e| e.to_string())?;
+
+    let mut child = Command::new("pwsh.exe")
+        .current_dir(&engine)
+        .arg("-NoProfile")
+        .arg("-NonInteractive")
+        .arg("-File")
+        .arg(&adapter)
+        .arg("-Log")
+        .arg(&log)
+        .arg("-Mode")
+        .arg(mode)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(
+            stdout_file.try_clone().map_err(|e| e.to_string())?
+        ))
+        .stderr(Stdio::from(
+            stderr_file.try_clone().map_err(|e| e.to_string())?
+        ))
+        .creation_flags(0x08000000)
+        .spawn()
+        .map_err(|e| format!("Unable to start telemetry analyzer: {e}"))?;
+
+    let started = Instant::now();
+
+    let completion = (|| -> Result<std::process::ExitStatus, String> {
+        loop {
+            let stdout_size = stdout_file.metadata()
+                .map_err(|e| e.to_string())?
+                .len();
+
+            let stderr_size = stderr_file.metadata()
+                .map_err(|e| e.to_string())?
+                .len();
+
+            if stdout_size > MAX_STDOUT || stderr_size > MAX_STDERR {
+                return Err("Telemetry response exceeds size limit".into());
+            }
+
+            if let Some(status) = child.try_wait()
+                .map_err(|e| e.to_string())?
+            {
+                return Ok(status);
+            }
+
+            if started.elapsed() >= Duration::from_secs(120) {
+                return Err("Telemetry analysis timed out".into());
+            }
+
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    })();
+
+    let status = match completion {
+        Ok(status) => status,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+
+    stdout_file.seek(SeekFrom::Start(0))
+        .map_err(|e| e.to_string())?;
+
+    stderr_file.seek(SeekFrom::Start(0))
+        .map_err(|e| e.to_string())?;
+
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+
+    stdout_file.take(MAX_STDOUT + 1)
+        .read_to_end(&mut stdout)
+        .map_err(|e| e.to_string())?;
+
+    stderr_file.take(MAX_STDERR + 1)
+        .read_to_end(&mut stderr)
+        .map_err(|e| e.to_string())?;
+
+    if stdout.len() as u64 > MAX_STDOUT
+        || stderr.len() as u64 > MAX_STDERR
+    {
+        return Err("Telemetry response exceeds size limit".into());
+    }
+
+    if !status.success() {
+        let message = String::from_utf8_lossy(&stderr);
+        let detail: String = message.chars().take(2048).collect();
+
+        return Err(format!("Telemetry analysis failed: {detail}"));
+    }
+
+    let result: serde_json::Value =
+        serde_json::from_slice(&stdout)
+            .map_err(|e| format!("Invalid telemetry JSON: {e}"))?;
+
+    if result["SchemaVersion"].as_u64() != Some(1)
+        || result["Mode"].as_str() != Some(mode)
+        || result["Filename"].as_str() != Some(filename.as_str())
+        || !result["Data"].is_object()
+    {
+        return Err("Unsupported telemetry response contract".into());
+    }
+
+    if mode == "RuntimeEvidence" {
+        if !result["Data"]["Components"].is_array() {
+            return Err("Missing runtime evidence components".into());
+        }
+    } else if !result["Data"]["Summary"].is_object() {
+        return Err("Missing diagnostic summary".into());
+    }
+
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn analyze_runtime_telemetry(
+    profile_id: String,
+    mode: String,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        analyze_telemetry(&profile_id, &mode)
+    })
+    .await
+    .map_err(|e| format!("Telemetry task failed: {e}"))?
+}
+
+#[cfg(test)]
+mod telemetry_backend_tests {
+    use super::*;
+
+    #[test]
+    fn supported_telemetry_modes() {
+        for mode in [
+            "RuntimeEvidence",
+            "FrameTime",
+            "VRAM",
+            "DirectStorage",
+        ] {
+            assert!(telemetry_mode_allowed(mode));
+        }
+    }
+
+    #[test]
+    fn unsupported_telemetry_modes() {
+        for mode in ["", "Unknown", "runtimeevidence", "../script"] {
+            assert!(!telemetry_mode_allowed(mode));
+        }
+    }
+}
+
 #[tauri::command]
 pub fn read_runtime_diagnostics(
     profile_id: String,

@@ -276,6 +276,15 @@ pub(crate) struct Detached {
 }
 
 impl Detached {
+    #[cfg(test)]
+    pub(crate) fn from_test_host(host: crate::host::HostList) -> Self {
+        Self {
+            host,
+            _uploads: Vec::new(),
+            _state: None,
+        }
+    }
+
     pub(crate) fn host(&self) -> &crate::host::HostList {
         &self.host
     }

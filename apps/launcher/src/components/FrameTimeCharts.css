@@ -1,0 +1,65 @@
+/* GOLDKUSTE_TEMPORAL_CHART_STYLES_V1 */
+
+.gk-chart-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.gk-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    min-width: 0;
+    border: 1px solid rgba(255,255,255,.09);
+    border-radius: 8px;
+    background: rgba(0,0,0,.15);
+}
+
+.gk-chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.gk-chart svg text {
+    fill: currentColor;
+    opacity: .65;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.gk-chart-grid {
+    stroke: currentColor;
+    stroke-opacity: .12;
+    stroke-width: 1;
+}
+
+.gk-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 11px;
+}
+
+.gk-chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.gk-chart-legend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.gk-chart-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}

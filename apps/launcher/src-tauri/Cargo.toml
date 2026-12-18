@@ -1,6 +1,6 @@
 [package]
 name = "launcher"
-version = "1.0.0-alpha.2"
+version = "1.0.0"
 description = "Goldkuste Launcher"
 authors = ["WUTAL"]
 edition = "2024"

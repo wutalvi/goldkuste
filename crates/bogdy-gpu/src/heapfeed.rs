@@ -1601,6 +1601,19 @@ fn writer_queues(value: Option<&str>, vendor: Option<u32>) -> bool {
         && value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "yes" | "true" | "on"))
 }
 
+/// NVIDIA writer queues, adapted from Suspect 1.0.0.
+/// Goldkuste retains its existing AMD and writer-wait paths.
+fn gk270_nv_writer_queues(
+    value: Option<&str>,
+    vendor: Option<u32>,
+) -> bool {
+    vendor == Some(crate::vendor::NVIDIA)
+        && value.is_some_and(|v| matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "yes" | "true" | "on"
+        ))
+}
+
 const PRIVATE_QUEUES: usize = MAX_SHARDS - SHARDS_MADE;
 static FREE_QUEUES: AtomicU64 = AtomicU64::new((1 << PRIVATE_QUEUES) - 1);
 
@@ -1632,8 +1645,18 @@ impl Drop for WriterQueue {
 fn shards() -> &'static [Mutex<Shard>] {
     static SHARDS: OnceLock<Box<[Mutex<Shard>]>> = OnceLock::new();
     SHARDS.get_or_init(|| {
-        let enabled = bogdy_core::switches::var("BOGDY_FEED_QUEUES")
-            .is_some_and(|v| writer_queues(Some(&v), crate::vendor::card_vendor()));
+        // GOLDKUSTE_VENDOR_CONTROLS_V1
+        // Explicit launcher override. Unset preserves the existing policy.
+        let enabled = (match std::env::var("GOLDKUSTE_AMD_WRITER_QUEUES").as_deref() {
+            Ok("1") => writer_queues(Some("1"), crate::vendor::card_vendor()),
+            Ok("0") => false,
+            _ => bogdy_core::switches::var("BOGDY_FEED_QUEUES")
+                .is_some_and(|v| writer_queues(Some(&v), crate::vendor::card_vendor())),
+        })
+            || bogdy_core::switches::var("BOGDY_NV_FEED_QUEUES")
+                .is_some_and(|v| gk270_nv_writer_queues(
+                    Some(&v), crate::vendor::card_vendor()
+                ));
         let n = if enabled { MAX_SHARDS } else { SHARDS_MADE };
         tracing::info!(shards = n, writer_queues = enabled, "the fed graphics heap: announcements through shards of their own");
         (0..n)
@@ -5192,5 +5215,74 @@ mod tests {
         let mut multi = vec![(10, 1), (30, 3)];
         merge_in_seq(&mut multi, [vec![(20, 2)], vec![(5, 0), (25, 4)]], |x| x.0);
         assert_eq!(multi, [(5, 0), (10, 1), (20, 2), (25, 4), (30, 3)]);
+    }
+}
+
+#[cfg(test)]
+mod gk270_nv_feed_tests {
+    use super::*;
+    use crate::vendor::{AMD, NVIDIA, INTEL};
+
+    #[test]
+    fn nvidia_queues_require_explicit_opt_in() {
+        for value in ["1", "yes", "true", "on", " On "] {
+            assert!(gk270_nv_writer_queues(
+                Some(value), Some(NVIDIA)
+            ));
+        }
+
+        for value in [None, Some("0"), Some("off"), Some("invalid")] {
+            assert!(!gk270_nv_writer_queues(
+                value, Some(NVIDIA)
+            ));
+        }
+    }
+
+    #[test]
+    fn nvidia_switch_does_not_change_other_vendors() {
+        for vendor in [Some(AMD), Some(INTEL), None] {
+            assert!(!gk270_nv_writer_queues(
+                Some("1"), vendor
+            ));
+        }
+    }
+
+    #[test]
+    fn amd_policy_remains_independent() {
+        assert!(writer_queues(Some("1"), Some(AMD)));
+        assert!(!writer_queues(Some("1"), Some(NVIDIA)));
+        assert!(!gk270_nv_writer_queues(Some("1"), Some(AMD)));
+    }
+
+    #[test]
+    fn nvidia_private_queue_capacity_is_watched() {
+        let global = [const { AtomicUsize::new(0) }; 2];
+
+        let active: [ShardWriting; MAX_SHARDS] =
+            std::array::from_fn(|_| {
+                ShardWriting([const { AtomicUsize::new(0) }; 2])
+            });
+
+        for generation in 0..2 {
+            for index in 0..MAX_SHARDS {
+                active[index].0[generation]
+                    .store(1, Ordering::Release);
+
+                assert!(writers_pending(
+                    generation, &global, &active
+                ));
+
+                assert!(!writers_pending(
+                    generation ^ 1, &global, &active
+                ));
+
+                active[index].0[generation]
+                    .store(0, Ordering::Release);
+
+                assert!(!writers_pending(
+                    generation, &global, &active
+                ));
+            }
+        }
     }
 }
