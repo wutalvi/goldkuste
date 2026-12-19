@@ -144,6 +144,54 @@ $zipName = "Goldkuste-$Version-Windows-$edition.zip"
 $zip = Join-Path $OutDirectory $zipName
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+# Generate the complete internal engine integrity manifest.
+$internalManifest = Join-Path $package 'SHA256SUMS.txt'
+
+if (Test-Path -LiteralPath $internalManifest) {
+    throw 'Unexpected existing internal integrity manifest'
+}
+
+$packageRoot = [IO.Path]::GetFullPath($package)
+
+$manifestFiles = @(
+    Get-ChildItem -LiteralPath $package -Recurse -File -Force |
+        Sort-Object FullName
+)
+
+if ($manifestFiles.Count -eq 0) {
+    throw 'Cannot generate an empty integrity manifest'
+}
+
+if (($manifestFiles.Count + 1) -gt $MaxFiles) {
+    throw 'Package exceeds file limit including integrity manifest'
+}
+
+$manifestLines = @(
+    foreach ($item in $manifestFiles) {
+
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Unexpected reparse point: $($item.FullName)"
+        }
+
+        $relative = [IO.Path]::GetRelativePath(
+            $packageRoot,
+            $item.FullName
+        ).Replace('\', '/')
+
+        $hash = Get-Sha256 $item.FullName
+
+        "$hash  $relative"
+    }
+)
+
+[IO.File]::WriteAllLines(
+    $internalManifest,
+    [string[]]$manifestLines,
+    [Text.UTF8Encoding]::new($false)
+)
+
+Write-Host "[PASS] Internal integrity manifest: $($manifestLines.Count) files" -ForegroundColor Green
+
 [IO.Compression.ZipFile]::CreateFromDirectory($package, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
 $zipSha = Get-Sha256 $zip
 $exeSha = Get-Sha256 (Join-Path $package 'victory-amd.exe')

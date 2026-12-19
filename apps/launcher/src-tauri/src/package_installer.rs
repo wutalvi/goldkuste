@@ -87,6 +87,32 @@ fn extract_package(
         return Err("Invalid archive entry count".into());
     }
 
+    // Determine one consistent package layout before extraction.
+    let mut flat_layout = false;
+    let mut wrapped_layout = false;
+
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index)
+            .map_err(|e| e.to_string())?;
+
+        let name = entry.name()
+            .map_err(|e| e.to_string())?;
+
+        let normalized = name.trim_end_matches('/');
+
+        if normalized == expected_root
+            || normalized.starts_with(&format!("{expected_root}/"))
+        {
+            wrapped_layout = true;
+        } else {
+            flat_layout = true;
+        }
+
+        if flat_layout && wrapped_layout {
+            return Err("Mixed package layout".into());
+        }
+    }
+
     let mut total = 0u64;
     let mut seen = HashSet::new();
 
@@ -94,7 +120,7 @@ fn extract_package(
         let mut entry = archive.by_index(index)
             .map_err(|e| e.to_string())?;
 
-        let raw_name = entry.name().to_owned();
+        let raw_name = entry.name().map_err(|e| e.to_string())?.into_owned();
 
         if raw_name.contains('\\') {
             return Err("Invalid archive path separator".into());
@@ -116,8 +142,12 @@ fn extract_package(
             return Err("Unsafe archive path".into());
         }
 
-        let relative = path.strip_prefix(expected_root)
-            .map_err(|_| "Unexpected package root")?;
+        let relative = if wrapped_layout {
+            path.strip_prefix(expected_root)
+                .map_err(|_| "Unexpected package root")?
+        } else {
+            path.as_path()
+        };
 
         if let Some(mode) = entry.unix_mode() {
             let kind = mode & 0o170000;
@@ -192,6 +222,18 @@ fn validate_engine(
     root: &Path,
     expected_target: &str,
 ) -> Result<usize, String> {
+    validate_engine_with_mode(
+        root,
+        expected_target,
+        crate::integrity::IntegrityMode::Pristine,
+    )
+}
+
+fn validate_engine_with_mode(
+    root: &Path,
+    expected_target: &str,
+    mode: crate::integrity::IntegrityMode,
+) -> Result<usize, String> {
     let directory = root.to_string_lossy().into_owned();
 
     let installation =
@@ -207,7 +249,12 @@ fn validate_engine(
         return Err("Engine installation is incomplete".into());
     }
 
-    let integrity = crate::integrity::verify(root)?;
+    let integrity = match mode {
+        crate::integrity::IntegrityMode::Pristine =>
+            crate::integrity::verify(root)?,
+        crate::integrity::IntegrityMode::Installed =>
+            crate::integrity::verify_with_mode(root, mode)?,
+    };
 
     if !integrity.valid {
         return Err(format!(
@@ -262,6 +309,18 @@ fn validate_engine(
 pub(crate) fn install_verified_package(
     package: crate::download_manager::DownloadResult,
 ) -> Result<InstallationResult, String> {
+    let local = std::env::var_os("LOCALAPPDATA")
+        .ok_or("LOCALAPPDATA unavailable")?;
+
+    let base = PathBuf::from(local).join("Goldkuste");
+
+    install_verified_package_at_base(package, &base)
+}
+
+fn install_verified_package_at_base(
+    package: crate::download_manager::DownloadResult,
+    base: &Path,
+) -> Result<InstallationResult, String> {
     let version = semver::Version::parse(&package.version)
         .map_err(|e| e.to_string())?;
 
@@ -284,10 +343,6 @@ pub(crate) fn install_verified_package(
         return Err("Unexpected package filename".into());
     }
 
-    let local = std::env::var_os("LOCALAPPDATA")
-        .ok_or("LOCALAPPDATA unavailable")?;
-
-    let base = PathBuf::from(local).join("Goldkuste");
 
     let archive = base.join("downloads").join(filename);
 
@@ -311,9 +366,10 @@ pub(crate) fn install_verified_package(
     let destination = parent.join(edition);
 
     if destination.exists() {
-        let verified = validate_engine(
+        let verified = validate_engine_with_mode(
             &destination,
             target,
+            crate::integrity::IntegrityMode::Installed,
         )?;
 
         return Ok(InstallationResult {
@@ -365,6 +421,362 @@ pub(crate) fn install_verified_package(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_layout_mixed_is_rejected() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("mixed.zip");
+
+        let mut writer = zip::ZipWriter::new(
+            File::create(&archive).unwrap()
+        );
+
+        for name in [
+            "engine-test.bin",
+            "Goldkuste-2.7.0-Stable/configuration.txt",
+        ] {
+            writer.start_file(
+                name,
+                SimpleFileOptions::default(),
+            ).unwrap();
+
+            writer.write_all(b"layout fixture").unwrap();
+        }
+
+        writer.finish().unwrap();
+
+        let destination = directory.path().join("engine");
+
+        fs::create_dir(&destination).unwrap();
+
+        let result = extract_package(
+            &archive,
+            &destination,
+            "Goldkuste-2.7.0-Stable",
+        );
+
+        assert_eq!(
+            result.unwrap_err(),
+            "Mixed package layout"
+        );
+
+        assert_eq!(
+            fs::read_dir(&destination).unwrap().count(),
+            0
+        );
+    }
+
+
+    fn assert_production_lifecycle(
+        edition: &str,
+        target: &str,
+        expected_hash: &str,
+    ) {
+        let stage = PathBuf::from(
+            std::env::var_os("GOLDKUSTE_TEST_STAGE")
+                .expect("Production staging directory required")
+        );
+
+        let filename = format!(
+            "Goldkuste-2.7.0-Stable-Windows-{edition}.zip"
+        );
+
+        let original = stage.join(edition).join(&filename);
+
+        assert!(original.is_file());
+
+        let directory = tempfile::tempdir().unwrap();
+        let base = directory.path().join("Goldkuste");
+        let downloads = base.join("downloads");
+
+        fs::create_dir_all(&downloads).unwrap();
+
+        let archive = downloads.join(&filename);
+
+        fs::copy(&original, &archive).unwrap();
+
+        let hash = crate::integrity::sha256_file(
+            &archive
+        ).unwrap();
+
+        assert!(hash.eq_ignore_ascii_case(expected_hash));
+
+        let make_package = || {
+            crate::download_manager::DownloadResult {
+                version: "2.7.0".into(),
+                edition: edition.into(),
+                filename: filename.clone(),
+                path: archive.to_string_lossy().into_owned(),
+                sha256: hash.clone(),
+                size: fs::metadata(&archive).unwrap().len(),
+            }
+        };
+
+        // Fresh installation.
+        let first = install_verified_package_at_base(
+            make_package(),
+            &base,
+        ).expect("Fresh production installation");
+
+        assert_eq!(first.verified_files, 409);
+
+        let engine = PathBuf::from(
+            &first.engine_directory
+        );
+
+        assert!(engine.starts_with(&base));
+        assert!(engine.join("victory-amd.exe").is_file());
+
+        assert_eq!(
+            validate_engine(&engine, target).unwrap(),
+            409
+        );
+
+        let executable_hash =
+            crate::integrity::sha256_file(
+                &engine.join("victory-amd.exe")
+            ).unwrap();
+
+        println!("[PASS] {edition}: fresh installation, 409 hashes");
+
+        // Customize controls inside the temporary installation.
+        let bindings = engine.join("bindings.ini");
+        let mut customized = fs::read(&bindings).unwrap();
+
+        customized.extend_from_slice(
+            b"\r\n; Goldkuste lifecycle test\r\n"
+        );
+
+        fs::write(&bindings, &customized).unwrap();
+
+        // Strict validation must detect the change.
+        assert!(validate_engine(&engine, target).is_err());
+
+        let report = crate::integrity::verify_with_mode(
+            &engine,
+            crate::integrity::IntegrityMode::Installed,
+        ).unwrap();
+
+        assert!(report.valid);
+        assert_eq!(report.verified, 408);
+        assert!(report.failed.is_empty());
+
+        assert_eq!(
+            report.modified_configuration,
+            vec!["bindings.ini"]
+        );
+
+        println!("[PASS] {edition}: customized configuration");
+
+        // Existing installation must be reused.
+        let second = install_verified_package_at_base(
+            make_package(),
+            &base,
+        ).expect("Reuse existing production installation");
+
+        assert_eq!(
+            first.engine_directory,
+            second.engine_directory
+        );
+
+        assert_eq!(second.verified_files, 408);
+
+        assert_eq!(
+            fs::read(&bindings).unwrap(),
+            customized
+        );
+
+        assert_eq!(
+            crate::integrity::sha256_file(
+                &engine.join("victory-amd.exe")
+            ).unwrap(),
+            executable_hash
+        );
+
+        println!("[PASS] {edition}: installation reused");
+        println!("[PASS] {edition}: configuration preserved");
+        println!("[PASS] {edition}: executable unchanged");
+
+        // Confirm that the original distribution remains intact.
+        assert!(
+            crate::integrity::sha256_file(&original)
+                .unwrap()
+                .eq_ignore_ascii_case(expected_hash)
+        );
+
+        println!("[PASS] {edition}: production ZIP unchanged");
+    }
+
+    #[test]
+    #[ignore = "Requires production Universal ZIP"]
+    fn lifecycle_production_universal() {
+        assert_production_lifecycle(
+            "Universal",
+            "x86-64-v3",
+            "3f80f572924776e2b61a710cea9ac446026b11e831773b8392dbc5a3cd0e5993",
+        );
+    }
+
+    #[test]
+    #[ignore = "Requires production Zen5 ZIP"]
+    fn lifecycle_production_zen5() {
+        assert_production_lifecycle(
+            "Zen5",
+            "znver5",
+            "9f6b5a1946c95c766d4dccc97a68db54a7a2ba18909c129714a1a3b9c20c7bbb",
+        );
+    }
+
+
+    fn layout_fixture(wrapped: bool) -> tempfile::TempDir {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("package.zip");
+
+        let file = File::create(&archive).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+
+        let prefix = if wrapped {
+            "Goldkuste-2.7.0-Stable/"
+        } else {
+            ""
+        };
+
+        for (name, content) in [
+            ("engine-test.bin", "engine fixture"),
+            ("scripts/test.txt", "script fixture"),
+            ("bindings.ini", "MoveUp = W\n"),
+        ] {
+            writer.start_file(
+                format!("{prefix}{name}"),
+                SimpleFileOptions::default(),
+            ).unwrap();
+
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+
+        writer.finish().unwrap();
+
+        directory
+    }
+
+    fn assert_package_layout(wrapped: bool) {
+        let directory = layout_fixture(wrapped);
+
+        let destination = directory.path().join("engine");
+        fs::create_dir(&destination).unwrap();
+
+        extract_package(
+            &directory.path().join("package.zip"),
+            &destination,
+            "Goldkuste-2.7.0-Stable",
+        ).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(
+                destination.join("engine-test.bin")
+            ).unwrap(),
+            "engine fixture"
+        );
+
+        assert_eq!(
+            fs::read_to_string(
+                destination.join("scripts/test.txt")
+            ).unwrap(),
+            "script fixture"
+        );
+
+        assert_eq!(
+            fs::read_to_string(
+                destination.join("bindings.ini")
+            ).unwrap(),
+            "MoveUp = W\n"
+        );
+
+        assert!(!destination.join(
+            "Goldkuste-2.7.0-Stable"
+        ).exists());
+    }
+
+    #[test]
+    fn package_layout_flat() {
+        assert_package_layout(false);
+    }
+
+    #[test]
+    fn package_layout_wrapped() {
+        assert_package_layout(true);
+    }
+
+
+    fn validate_production_package(
+        edition: &str,
+        target: &str,
+    ) {
+        let release = std::env::var_os(
+            "GOLDKUSTE_TEST_RELEASE_DIR"
+        ).expect("Production release directory required");
+
+        let archive = PathBuf::from(release).join(
+            format!(
+                "Goldkuste-2.7.0-Stable-Windows-{edition}.zip"
+            )
+        );
+
+        assert!(archive.is_file());
+
+        let staging = tempfile::tempdir()
+            .expect("Temporary directory");
+
+        let destination = staging.path().join("engine");
+
+        fs::create_dir(&destination)
+            .expect("Extraction directory");
+
+        extract_package(
+            &archive,
+            &destination,
+            "Goldkuste-2.7.0-Stable",
+        ).expect("Production archive extraction");
+
+        let verified = validate_engine(
+            &destination,
+            target,
+        ).expect("Production engine validation");
+
+        assert!(verified > 0);
+        assert!(destination.join("victory-amd.exe").is_file());
+        assert!(destination.join("build-info.json").is_file());
+        assert!(destination.join("SDL3.dll").is_file());
+
+        println!(
+            "[PASS] {edition}: {verified} integrity entries verified"
+        );
+    }
+
+    #[test]
+    #[ignore = "Requires local production release packages"]
+    fn production_universal_package() {
+        validate_production_package(
+            "Universal",
+            "x86-64-v3",
+        );
+    }
+
+    #[test]
+    #[ignore = "Requires local production release packages"]
+    fn production_zen5_package() {
+        validate_production_package(
+            "Zen5",
+            "znver5",
+        );
+    }
+
 
     #[test]
     fn valid_package_paths() {

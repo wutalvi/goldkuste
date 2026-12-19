@@ -129,7 +129,10 @@ pub(crate) fn inspect_directory(
             _ => "Unknown",
         }.into());
 
-        let integrity = crate::integrity::verify(root)?;
+        let integrity = crate::integrity::verify_with_mode(
+            root,
+            crate::integrity::IntegrityMode::Installed,
+        )?;
 
         report.verified_files = integrity.verified;
 

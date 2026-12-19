@@ -15,8 +15,8 @@ pub struct CpuCapabilities {
 pub fn detect() -> CpuCapabilities {
     use std::arch::x86_64::__cpuid;
 
-    let root = unsafe { __cpuid(0) };
-    let leaf = unsafe { __cpuid(1) };
+    let root = __cpuid(0);
+    let leaf = __cpuid(1);
 
     let mut vendor = Vec::with_capacity(12);
     vendor.extend_from_slice(&root.ebx.to_le_bytes());
@@ -55,9 +55,9 @@ pub fn detect() -> CpuCapabilities {
         is_x86_feature_detected!("lzcnt") &&
         is_x86_feature_detected!("cmpxchg16b") &&
         {
-            let ext = unsafe { __cpuid(0x80000000) };
+            let ext = __cpuid(0x80000000);
             ext.eax >= 0x80000001 &&
-            (unsafe { __cpuid(0x80000001) }.ecx & 1 != 0)
+            (__cpuid(0x80000001).ecx & 1 != 0)
         };
 
     CpuCapabilities {

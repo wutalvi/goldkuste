@@ -9,6 +9,7 @@ import {
 interface IntegrityReport {
     verified: number;
     failed: string[];
+    modifiedConfiguration: string[];
     valid: boolean;
 }
 
@@ -53,7 +54,7 @@ export default function EngineIntegrity({
 
                 <div>
                     <h2>Engine integrity</h2>
-                    <small>SHA-256 package verification</small>
+                    <small>SHA-256 installed engine verification</small>
                 </div>
             </div>
 
@@ -84,9 +85,26 @@ export default function EngineIntegrity({
                             : <ShieldAlert size={18} />}
 
                         {report.valid
-                            ? "Manifest verification passed"
+                            ? "Installed engine verification passed"
                             : "Integrity verification failed"}
                     </div>
+
+                    <div className="gf-check">
+                        <span>Customized configuration</span>
+                        <strong>
+                            {report.modifiedConfiguration.length}
+                        </strong>
+                    </div>
+
+                    {report.modifiedConfiguration.map((file) => (
+                        <div
+                            className="gf-check"
+                            key={`configuration-${file}`}
+                        >
+                            <span>{file}</span>
+                            <strong>User configuration</strong>
+                        </div>
+                    ))}
 
                     {report.failed.map((file, index) => (
                         <div
@@ -129,8 +147,8 @@ export default function EngineIntegrity({
                         : <ShieldCheck size={16} />}
 
                     {busy
-                        ? "Verifying package..."
-                        : "Verify package integrity"}
+                        ? "Verifying engine..."
+                        : "Verify engine integrity"}
                 </button>
             </div>
         </section>
