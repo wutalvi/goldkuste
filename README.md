@@ -45,7 +45,7 @@ Goldküste is not an original game engine.
 | Universal compiler target | x86-64-v3 |
 | Zen5 compiler target | znver5 |
 | Package verification | SHA-256 |
-| Engine source commit | e11a8933 |
+| Engine source commit | 52cd73d8 |
 | Launcher source commit | d1f6028 |
 | Development | WUTAL |
 
@@ -447,11 +447,11 @@ SHA256SUMS.txt or individual .sha256 files.
 
 Universal:
 
-    f9ec5a5e295db5c9b6eb9e4a4b20b71e9a564db37c1839479ce1f4192a8c7ffa
+    b79a38b8f24c412050f5c4345f8e38426ea595060cfc0f79202cfde4afa4dd1e
 
 Zen5:
 
-    96cf4560647047a8f8ca23556d0fc3a71b8dbf26dc8a420fc696c70f33a020a9
+    6ce659f32760f0d96757c2f5fd677e19a48245929e9f895b0a23ed71afd060ad
 
 Launcher:
 
