@@ -27,3 +27,12 @@ Bogdy Menu (MIT) - mods\BogdyMenu.asi and mods\BogdyMenu\ when this package hold
 
 All trademarks belong to their owners. VIctory Bogdy is not affiliated with or endorsed by any game
 publisher, AMD, Intel or Microsoft. No game code, data or assets are included.
+
+FrameWarp median-window axis calibrator:
+  Upstream: chasmlol/reflex2-framewarp-reshade
+  Copyright (c) 2026 chasmlol
+  Current upstream license: MIT
+  License document: FrameWarp-LICENSE.txt
+  License blob: 62f399157f1b8e9d42e95fc6d910a285cdf82e74
+  Incorporated source revision: pending verification.
+  External NVIDIA runtimes and SDKs retain separate licenses.
